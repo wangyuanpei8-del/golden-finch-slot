@@ -81,3 +81,31 @@ export function makeBolt() {
   } };
   function path0(b, x, y, z) { const kx = X.slice(), ky = Y.slice(), s = Math.random() < .5 ? -1 : 1; path(b, x, y, z, x + s * rnd(.7, 1.8), y - rnd(1, 2.4), z, .3, .13, .015); X.set(kx); Y.set(ky); }
 }
+
+/* ---------- 三连光柱：从中奖格子里拔起来 ---------- */
+export function makePillars(xs, z, y0, h) {
+  const g = new THREE.Group(), list = xs.map(x => {
+    const u = { k: { value: 1 }, t: { value: 0 }, c: { value: new THREE.Color() }, y: { value: .5 } };
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(1.24, h), glowMat(u, 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      `varying vec2 u;uniform float k,t,y;uniform vec3 c;float n(float x){return fract(sin(x*91.7)*4373.5);}
+      void main(){float x=u.x*2.-1.,q=1.-k,d=(u.y-y),head=smoothstep(0.,.02,k);float reach=1.-pow(1.-min(1.,k*2.6),3.);float v=(1.-smoothstep(reach*.55,reach*1.02+.01,abs(d)));
+        float w=mix(.95,.35,k),e=exp(-x*x*3.5/(w*w)),core=exp(-x*x*60./(w*w));float i=floor(u.x*14.),s=n(i),r=smoothstep(.8,1.,fract(d*sign(d)*(1.6+s*2.)-t*(1.6+s*2.4)+s*7.))*exp(-pow(fract(u.x*14.)*2.-1.,2.)*4.);
+        gl_FragColor=vec4((c*(e*.42+r*.75*e)+mix(c,vec3(dot(c,vec3(.4))),.5)*core*.8)*v*q*q*head*(1.-smoothstep(.75,1.,abs(x))),1.);}`));
+    o.position.set(x, y0, z); o.visible = false; o.renderOrder = 4; g.add(o); return { o, u };
+  });
+  return { o: g, list };
+}
+/* ---------- 剑光 ---------- */
+export function makeSlash() {
+  const u = { k: { value: 1 } }, o = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.1), glowMat(u, 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    'varying vec2 u;uniform float k;void main(){float head=mix(-1.1,1.3,1.-pow(1.-min(1.,k*2.2),3.)),y=u.y+.25*(1.-u.x*u.x)-.12,w=.025+.11*(1.-u.x*u.x);float b=smoothstep(head-1.6,head,u.x)*step(u.x,head);float e=y/w;gl_FragColor=vec4((vec3(.25,1.,.85)*exp(-e*e*.35)*.7+vec3(1.4,2.,1.9)*exp(-e*e*7.))*b*pow(1.-k,1.5)*(1.-smoothstep(.8,1.,abs(u.x))),1.);}'));
+  o.visible = false; o.renderOrder = 6; return { o, u };
+}
+/* ---------- 金箔彩纸 ---------- */
+export function makeFoil(N) {
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(.15, .085), new THREE.MeshStandardMaterial({ metalness: 1, roughness: .22, side: THREE.DoubleSide, emissive: 0x3a1a04, emissiveIntensity: .8 }), N), P = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(), cs = [0xffc648, 0xffe9a8, 0xff5a4a, 0x35d0a8, 0xffb030].map(c => new THREE.Color(c));
+  for (let i = 0; i < N; i++) { P.push({ l: 0 }); m.setMatrixAt(i, M.makeScale(0, 0, 0)); m.setColorAt(i, cs[i % 5]); } m.frustumCulled = false; m.count = 1; m.visible = false; let I = 0;
+  return { o: m,
+    pop(n, x, y, z, v) { for (let i = 0; i < n; i++) { const p = P[I = (I + 1) % N], a = rnd(-.9, .9); Object.assign(p, { x: x + rnd(-.3, .3), y, z: z + rnd(-.2, .4), vx: Math.sin(a) * v * rnd(.4, 1), vy: Math.cos(a) * v * rnd(.55, 1.15), vz: rnd(-.5, 2.4), a: rnd(0, 6), b: rnd(0, 6), w: rnd(5, 13), s: rnd(.7, 1.5), l: rnd(2.6, 4.4) }); } },
+    update(dt, T) { let n = 0; for (let i = 0; i < N; i++) { const p = P[i]; if (p.l <= 0) continue; p.l -= dt; const d = Math.exp(-1.9 * dt); p.vx *= d; p.vz *= d; p.vy = Math.max(p.vy * d - 8 * dt, -1.7); p.a += p.w * dt; p.b += p.w * .6 * dt; p.x += (p.vx + Math.sin(T * 3 + i) * .5) * dt; p.y += p.vy * dt; p.z += p.vz * dt; m.setMatrixAt(n++, M.compose(V.set(p.x, p.y, p.z), Q.setFromEuler(E.set(p.a, p.b, p.a * .3)), S.setScalar(p.s * Math.min(1, Math.max(0, p.l) * 2.5)))); } m.visible = n > 0; m.count = Math.max(1, n); if (n) m.instanceMatrix.needsUpdate = true; } };
+}

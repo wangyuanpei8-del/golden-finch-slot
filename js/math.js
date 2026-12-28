@@ -70,12 +70,13 @@ export const SKINS = [
   { name: '极光', cost: 500000, note: '会变色的极光漆，一圈宝石绕着金雀飞' },
 ];
 export const LEVERS = [
-  { name: '经典红球', cost: 0, note: '老派手感，清脆一声铃' },
-  { name: '雷霆战锤', cost: 0, note: '拉到底劈下闪电，雷声滚滚' },
-  { name: '王者之剑', cost: 3000, note: '出鞘声，青光四溅' },
-  { name: '霓虹骷髅', cost: 10000, note: '镀铬骷髅，拉一下轰一脚油门' },
-  { name: '赤金龙首', cost: 30000, note: '龙吼，喷出一口火星' },
+  { name: '经典红球', cost: 0, note: '阻尼均匀，咔哒分明，到底一声清脆的铃', perk: '老主顾', does: '没中奖时，有 15% 机会把这把押注退给你' },
+  { name: '雷霆战锤', cost: 0, note: '沉，越拉越重，一锤到底，雷声滚滚', perk: '落雷', does: '每拉 10 把，天雷随机劈中一格，把它变成百搭' },
+  { name: '王者之剑', cost: 3000, note: '轻快顺滑，剑出鞘的长音，青光四溅', perk: '斩击', does: '第三轮只差一格就成三连时，有 12% 机会一剑把它斩到位' },
+  { name: '霓虹骷髅', cost: 10000, note: '一路抖着轰油门，松手弹得最凶', perk: '狂飙', does: '中奖时有 18% 机会，热度多升一级' },
+  { name: '赤金龙首', cost: 30000, note: '厚重绵长，龙鳞一节节滑过，到底一声龙吼', perk: '龙焰', does: '中奖时有 25% 机会，奖金翻倍' },
 ];
+export const PERK = { back: .15, zap: 10, slash: .12, rev: .18, fire: .25 };
 export const skinBonus = skin => (skin - 1) * .05;
 export const SKILLS = {
   feather: { name: '幸运羽毛', cost: [1500, 5000, 15000, 45000, 130000], val: [.03, .05, .07, .1, .13], note: v => `停轮后有 ${pc(v)} 机会，金雀丢下羽毛，把随机一格变成百搭` },
@@ -98,20 +99,23 @@ export function resolve(o) {
   let stops = o.stops || draw(), win = show(stops), ev = evaluate(win); const need = skill(lv, 'pity'), pity = !!need && o.losses >= need && !o.stops;
   if (pity) while (!ev.pay) { stops = draw(); win = show(stops); ev = evaluate(win); }
   const first = stops, firstWin = win; let respin = false, feather = null;
-  if (!ev.pay && !ev.free && paired(win) && chance() < (o.sure?.respin ? 1 : skill(lv, 'respin'))) { respin = true; stops = [stops[0], stops[1], pick(STRIPS[2].length)]; win = show(stops); ev = evaluate(win); }
+  let slash = 0, zap = null; // 摇杆的本事
+  if (o.lever === 3 && !o.armed && !ev.pay && !ev.free && paired(win)) for (const d of [1, -1]) { const st = [stops[0], stops[1], stops[2] + d], w = show(st), e2 = evaluate(w); if (e2.pay && !e2.jackpot) { if (chance() < (o.sure?.slash ? 1 : PERK.slash)) { slash = d; stops = st; win = w; ev = e2; } break; } }
+  if (o.zap && !o.armed) { const all = []; win.forEach((c, r) => c.forEach((s, row) => { if (s === 'egg' || s === 'bird') return; all.push([r, row]); })); zap = all[pick(all.length)]; win = win.map(c => [...c]); win[zap[0]][zap[1]] = 'bird'; ev = evaluate(win); }
+  if (!zap && !ev.pay && !ev.free && paired(win) && chance() < (o.sure?.respin ? 1 : skill(lv, 'respin'))) { respin = true; stops = [stops[0], stops[1], pick(STRIPS[2].length)]; win = show(stops); ev = evaluate(win); }
   const natural = evaluate(windowOf(stops)).jackpot;
-  if (!o.armed && !ev.jackpot && chance() < (o.sure?.feather ? 1 : skill(lv, 'feather'))) {
+  if (!o.armed && !zap && !slash && !ev.jackpot && chance() < (o.sure?.feather ? 1 : skill(lv, 'feather'))) {
     const cells = []; win.forEach((c, r) => c.forEach((s, row) => { if (s !== 'egg' && s !== 'bird') cells.push([r, row]); }));
     if (cells.length) { feather = cells[pick(cells.length)]; win = win.map(c => [...c]); win[feather[0]][feather[1]] = 'bird'; ev = evaluate(win); }
   }
   ev.jackpot = natural && ev.jackpot;
-  return { first, firstWin, stops, win, ev, pity, respin, feather, armed: !!o.armed };
+  return { first, firstWin, stops, win, ev, pity, respin, feather, slash, zap, armed: !!o.armed };
 }
-export function nextHeat(heat, pay, free, lv, chance = () => rand(1e6) / 1e6) { return pay ? Math.min(4, heat + 1) : free ? heat : heat > 1 && chance() < skill(lv, 'warm') ? heat - 1 : 0; }
+export function nextHeat(heat, pay, free, lv, chance = () => rand(1e6) / 1e6, jump = 0) { return pay ? Math.min(4, heat + 1 + jump) : free ? heat : heat > 1 && chance() < skill(lv, 'warm') ? heat - 1 : 0; }
 // 估算长期返还率；头奖单独按解析值加上，免得少量样本抖动
-export function estimate(lv, skin, n, st = { bet: 0, win: 0, heat: 0, losses: 0, energy: 0 }) {
+export function estimate(lv, skin, n, lever = 0, st = { bet: 0, win: 0, heat: 0, losses: 0, energy: 0, zap: 0 }) {
   const chance = Math.random, pick = k => Math.random() * k | 0, need = skill(lv, 'power');
-  const one = free => { const armed = !free && need && st.energy >= need; if (armed) st.energy = 0; const r = resolve({ lv, losses: free ? 0 : st.losses, armed, chance, pick }), p = r.ev.pay; st.heat = nextHeat(st.heat, p, free, lv, chance); st.win += p / 5 * HEAT[st.heat] * (1 + skinBonus(skin)); if (!free) { st.energy++; st.losses = p ? 0 : st.losses + 1; } return r.ev.free; };
+  const one = free => { const armed = !free && need && st.energy >= need; if (armed) st.energy = 0; const zap = lever === 2 && !free && ++st.zap >= PERK.zap; if (zap) st.zap = 0; const r = resolve({ lv, losses: free ? 0 : st.losses, armed, chance, pick, lever, zap }), p = r.ev.pay; st.heat = nextHeat(st.heat, p, free, lv, chance, lever === 4 && chance() < PERK.rev ? 1 : 0); st.win += p / 5 * HEAT[st.heat] * (1 + skinBonus(skin)) * (p && lever === 5 && chance() < PERK.fire ? 2 : 1); if (lever === 1 && !free && !p && !r.ev.free && chance() < PERK.back) st.win++; if (!free) { st.energy++; st.losses = p ? 0 : st.losses + 1; } return r.ev.free; };
   while (n-- > 0) { st.bet++; if (one(false)) { let k = FREE_SPINS + skill(lv, 'nest'); while (k-- > 0) if (one(true)) k += FREE_RETRIGGER; st.heat = 0; } }
   st.rtp = st.win / st.bet + .107; return st;
 }

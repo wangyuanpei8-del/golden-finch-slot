@@ -56,8 +56,16 @@ function dragon() {
   }
   h.rotation.y = -.55; h.scale.setScalar(1.06); g.add(h); return { g, glow: [eye, throat], spark: [5, 1.8, .4], tip: 2 };
 }
+/* 手感：notch 棘齿间距，follow 跟手快慢，curve 阻力曲线（大于 1 越拉越沉），drop 过临界点后的下坠力，k/c 弹簧和阻尼，shiver 拉动时的抖动 */
+const FEEL = [null,
+  { notch: .13, follow: 30, curve: .85, drop: 120, k: 170, c: 8, shiver: 0 },
+  { notch: .24, follow: 12, curve: 1.5, drop: 260, k: 85, c: 7, shiver: 0 },
+  { notch: .085, follow: 46, curve: .7, drop: 85, k: 300, c: 19, shiver: 0 },
+  { notch: .065, follow: 26, curve: .95, drop: 140, k: 210, c: 4.2, shiver: .022 },
+  { notch: .16, follow: 17, curve: 1.2, drop: 110, k: 110, c: 11, shiver: .005 },
+];
 export function buildLevers(classic) {
-  const out = [null, { o: classic, glow: [], spark: [4, 2, .7], tip: 2.05 }];
-  for (const f of [hammer, sword, skull, dragon]) { const r = f(); out.push({ ...r, o: bake(r.g, true) }); }
+  const out = [null, { o: classic, glow: [], spark: [4, 2, .7], tip: 2.05, feel: FEEL[1] }];
+  for (const f of [hammer, sword, skull, dragon]) { const r = f(); out.push({ ...r, o: bake(r.g, true), feel: FEEL[out.length] }); }
   return out;
 }

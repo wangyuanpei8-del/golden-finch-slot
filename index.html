@@ -6,34 +6,56 @@
 <link rel="artifact-thumbnail" href="thumb.jpg">
 <meta name="claude:search" content="A 3D slot machine simulator in Chinese, played with virtual chips only. You pull a brass lever or press the red button, slap the reels to stop them early, drag or tilt a phone to turn the cabinet, build a heat multiplier from x1 to x5, win free spins or a jackpot, and spend winnings on skills, levers and new cabinet looks. Progress is saved. A jade-green art deco cabinet with sculpted fruit symbols stands before a red velvet curtain, with a fat golden goldfinch on top. Also called 老虎机, casino slots, fruit machine.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Noto+Serif+SC:wght@600;900&display=swap" media="print" onload="this.media='all'">
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/num.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+@font-face{font-family:"Finch Text";src:url(fonts/text.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Finch Num";src:url(fonts/num.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Finch Brush";src:url(fonts/brush.woff2) format("woff2");font-display:swap}
 :root{color-scheme:dark;--wine:#3b0710;--deep:#240408;--ivory:#fbeccb;--soft:#e2b98a;--brass:#d9a14a;--ruby:#c10f22;--jade:#0b5a4a;--gold:linear-gradient(#ffe3a0,#e0a548 48%,#c07f2c);--ease:cubic-bezier(.22,.9,.25,1)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;background:var(--deep);color:var(--ivory);font:600 16px/1.5 "Noto Serif SC","Songti SC",serif;-webkit-text-size-adjust:100%}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;background:var(--deep);color:var(--ivory);font:400 17px/1.5 "Finch Text","Songti SC",serif;-webkit-text-size-adjust:100%}
 body{display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none}
 canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline-offset:-4px}
 button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:2px solid #ffe9b8;outline-offset:2px}
-#bar{display:flex;gap:10px 22px;align-items:center;justify-content:center;flex-wrap:wrap;padding:11px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(#4a0a16,#2a050b);box-shadow:inset 0 1px 0 #f4cc7e,inset 0 2px 0 #6d3f10,0 -8px 24px #0007;touch-action:manipulation;z-index:1}
 .read{display:flex;align-items:baseline;gap:10px}.read span{font-size:14px;color:var(--soft)}
-b.num{font:400 28px/1 "Abril Fatface",serif;font-variant-numeric:tabular-nums}
-#credit{min-width:4.2ch;color:#ffe2a6}
-.bet{display:flex;align-items:center;gap:8px}.bet b{min-width:3.2ch;text-align:center}
+b.num{font:400 28px/1 "Finch Num",serif;font-variant-numeric:tabular-nums}
+.bet{white-space:nowrap;display:flex;align-items:center;gap:8px}.bet b{min-width:3.2ch;text-align:center}
 .k{position:relative;min-width:46px;height:44px;padding:0 14px;border-radius:12px;color:#ffe6b4;background:linear-gradient(#671423,#3f0a14);box-shadow:inset 0 0 0 1px #c98f3a99,inset 0 1px 0 1px #ffd9912e,0 2px 6px #0007;transition:transform .22s var(--ease),filter .22s,background-color .2s,box-shadow .2s}
-.k:active,#power:active,#shopb:active{transform:scale(.94);filter:brightness(1.2);transition-duration:.05s}
+.k:active,#power:active{transform:scale(.94);filter:brightness(1.2);transition-duration:.05s}
 .k:disabled{opacity:.42;cursor:default;transform:none;filter:none}
 .k[aria-pressed=true]{color:#fff6de;background:linear-gradient(#d31f33,#8c0a1b);box-shadow:inset 0 0 0 1px #ffc979,inset 0 1px 6px #ffb06a66,0 0 14px #ff3c3c4d}
 .k.buy:not(:disabled),#less:not(:disabled),#more:not(:disabled){color:#3a1206;background:var(--gold);box-shadow:inset 0 1px 0 #fff4cf,inset 0 0 0 1px #8a5418,0 2px 8px #0007}
 #less,#more{border-radius:50%;width:44px;min-width:44px;padding:0;font-size:20px;line-height:1}
-.keys{display:flex;gap:8px}
-#hint{position:absolute;left:92px;right:92px;bottom:14px;text-align:center;pointer-events:none;transition:opacity .35s}
-#hint span,#free span{display:inline-block;padding:6px 18px;border-radius:22px;background:#240408e0;box-shadow:inset 0 0 0 1px #c98f3a66;color:var(--ivory)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.opts .k{height:52px}
+#hud{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;justify-content:center;gap:clamp(14px,4vw,34px);padding:26px max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(#0000,#14020499 45%,#140204e0);pointer-events:none}#hud>*{pointer-events:auto}
+#dash{display:grid;justify-items:center;gap:8px}#credit{font-size:34px;min-width:4ch;text-align:center}.foil{background:linear-gradient(#fff6d6,#f3c463 42%,#d08a30 54%,#ffe3a0);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 2px #0009)}
+#credit.gain{animation:gain .7s var(--ease)}@keyframes gain{30%{transform:scale(1.35);filter:brightness(1.7)}}
+.orb{position:relative;width:64px;height:64px;border-radius:50%;padding:0;font-size:16px;letter-spacing:.04em;color:#ffe6b4;background:radial-gradient(circle at 50% 22%,#7a1a2a,#35070f 75%);box-shadow:inset 0 0 0 1.5px #f0c677,inset 0 0 0 4px #2a050b,inset 0 0 0 5px #a8742c80,0 6px 16px #0009;transition:transform .22s var(--ease),filter .22s}.orb:active{transform:scale(.93);filter:brightness(1.2)}
+.orb[data-can=true]::after{content:"";position:absolute;right:4px;top:4px;width:11px;height:11px;border-radius:50%;background:#ff4a3a;box-shadow:0 0 0 2px #2a050b,0 0 10px #ff6a4a}
+#hint{position:absolute;left:16px;right:16px;bottom:128px;text-align:center;pointer-events:none;transition:opacity .35s}
+#hint span,#free span{display:inline-block;padding:6px 20px;border-radius:22px;background:#240408d9;box-shadow:inset 0 0 0 1px #c98f3a66;color:var(--ivory)}
+#bubble{position:absolute;left:0;top:0;pointer-events:none}#bubble span{position:absolute;bottom:6px;left:0;white-space:nowrap;padding:7px 16px;border-radius:18px;background:#fff3d2;color:#4a0a16;box-shadow:0 4px 14px #0008;transform:translateX(-50%)}#bubble span::after{content:"";position:absolute;left:50%;top:100%;margin-left:-7px;border:7px solid #0000;border-top-color:#fff3d2;border-bottom:0}#bubble.pop span{animation:bub .34s var(--ease)}@keyframes bub{from{opacity:0;transform:translateX(-50%) translateY(10px) scale(.6)}}
+#veil{position:absolute;inset:0;background:#0b0203;opacity:0;pointer-events:none;transition:opacity .22s;z-index:3}#veil.on{opacity:1;pointer-events:auto}
+/* 宝藏库 */
+#vault{position:absolute;inset:0;pointer-events:none;z-index:1}#vault>*{pointer-events:auto}
+#vhead{position:absolute;inset:0 0 auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:max(14px,env(safe-area-inset-top)) 16px 26px;background:linear-gradient(#0b0203d9,#0000);pointer-events:none}#vhead>*{pointer-events:auto}#vhead .x{justify-self:end}
+#vhead h2{margin:0;font:400 32px/1.1 "Finch Brush","Finch Text",serif}
+.seg{--i:0;--n:2;position:relative;display:grid;grid-template-columns:repeat(var(--n),1fr);padding:4px;border-radius:24px;background:#1c0307e6;box-shadow:inset 0 0 0 1px #c98f3a66}
+.seg::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/var(--n));border-radius:20px;background:var(--gold);transform:translateX(calc(var(--i)*100%));transition:transform .36s var(--ease)}
+.seg button{position:relative;height:40px;min-width:68px;padding:0 10px;background:none;color:var(--soft);transition:color .25s}.seg [aria-selected=true]{color:#3a1206}
+#card{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));transform:translateX(-50%);padding:14px 18px 16px;border-radius:22px;background:linear-gradient(#3f0a14f2,#210308f5);box-shadow:inset 0 0 0 1px #f0c67799,0 16px 50px #000a}
+#card h3{margin:0;font-size:25px;line-height:1.2;font-weight:400}#card p{margin:4px 0 0;font-size:15px;line-height:1.45;color:#eccfa4}#vperk b{display:inline-block;margin-right:8px;padding:0 9px;border-radius:9px;background:#b8202f;color:#fff0cf;font-weight:400}
+.cardtop{display:flex;justify-content:space-between;align-items:center;gap:12px}#vtry{color:#ffb95c!important}
+#vstrip{display:flex;justify-content:center;gap:10px;flex:1}#vstrip button{flex:0 1 58px;aspect-ratio:1;padding:0;border-radius:14px;overflow:hidden;background:#1c0307;box-shadow:inset 0 0 0 1px #c98f3a55;transition:transform .22s var(--ease),box-shadow .2s}#vstrip img{width:100%;height:100%;object-fit:cover;display:block}#vstrip i{display:block;width:66%;height:66%;margin:17%;border-radius:50%;background:radial-gradient(circle at 34% 26%,#fffc 0 4%,#fff0 26%),radial-gradient(circle at 40% 32%,var(--a),color-mix(in srgb,var(--a) 45%,#000));box-shadow:0 0 0 2px var(--b)}
+#vstrip [aria-current=true]{transform:translateY(-3px);box-shadow:0 0 0 2px #ffd98c,0 6px 16px #000a}#vstrip .lock{filter:saturate(.55) brightness(.6)}.vrow{display:flex;align-items:center;gap:10px;margin-top:12px}.arr{width:40px;min-width:40px;height:44px;padding:0;border-radius:50%;flex:none}
+@media(min-width:700px) and (min-aspect-ratio:5/4){#card{left:auto;right:24px;bottom:auto;top:50%;width:380px;transform:translateY(-50%);padding:22px}#card h3{font-size:32px}#card p{font-size:17px;margin-top:10px}.vrow{margin-top:18px}.arr{display:none}}
+@media(max-width:620px){#card{padding:12px 14px 14px}#vstrip{gap:7px}#vhead h2{font-size:27px}}
 #free{position:absolute;top:14px;left:0;right:0;text-align:center;pointer-events:none;font-size:18px}#free span{background:var(--ruby)}
 #load{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--wine);transition:opacity .7s;z-index:2;padding:16px;text-align:center}
-#load h1{font-size:44px;font-weight:900;line-height:1.05;margin:0}#load p{margin:0;color:var(--soft)}
+#load h1{font:400 64px/1 "Finch Brush","Finch Text",serif;line-height:1.05;margin:0}#load p{margin:0;color:var(--soft)}
 #load i{display:block;width:240px;height:8px;border-radius:9px;background:var(--deep);overflow:hidden}#load i::after{content:"";display:block;height:100%;width:var(--p,4%);background:var(--brass);transition:width .2s}
 /* 面板 */
 dialog{width:min(640px,calc(100vw - 32px));height:min(760px,86vh);height:min(760px,86dvh);max-width:none;max-height:none;padding:0;border:0;border-radius:22px;overflow:hidden;color:var(--ivory);background:radial-gradient(120% 60% at 50% 0,#5a0f1d,#35070f 60%,#280409);box-shadow:inset 0 0 0 1px #f0c677,inset 0 0 0 4px #2a050b,inset 0 0 0 5px #a8742c80,0 30px 80px #000a;will-change:transform,opacity}
@@ -42,80 +64,100 @@ dialog::backdrop{background:radial-gradient(#12020499,#120204e6);animation:fade 
 @keyframes in{from{opacity:0;transform:translateY(28px) scale(.96)}}@keyframes out{to{opacity:0;transform:translateY(16px) scale(.97)}}@keyframes fade{from{opacity:0}}
 .head{flex:none;display:grid;gap:12px;padding:20px 22px 14px;border-bottom:1px solid #c98f3a4d}
 .body{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:16px 22px max(24px,env(safe-area-inset-bottom));scrollbar-width:thin;scrollbar-color:#a8742c transparent}
-dialog h2{margin:0;font-size:24px;line-height:1.2;color:#ffe2a6}dialog h3{margin:22px 0 6px;font-size:18px;color:#ffd98c}dialog p{margin:6px 0;max-width:64ch}
+dialog h2{margin:0;font:400 32px/1.1 "Finch Brush","Finch Text",serif}dialog h3{margin:22px 0 6px;font-size:18px;color:#ffd98c}dialog p{margin:6px 0;max-width:64ch}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .x{width:44px;padding:0;border-radius:50%}.x::before,.x::after{content:"";position:absolute;left:14px;right:14px;top:21px;height:2px;border-radius:2px;background:currentColor;transform:rotate(45deg)}.x::after{transform:rotate(-45deg)}
 .purse{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:14px;color:var(--soft)}.purse b.num{font-size:24px;color:#ffe2a6}.purse #est{margin:0 0 0 auto}
-#tabs{--i:0;position:relative;display:grid;grid-template-columns:repeat(3,1fr);padding:4px;border-radius:14px;background:#1c0307;box-shadow:inset 0 0 0 1px #c98f3a40}
-#tabs::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/3);border-radius:10px;background:var(--gold);transform:translateX(calc(var(--i)*100%));transition:transform .36s var(--ease)}
-#tabs button{position:relative;height:44px;background:none;color:var(--soft);transition:color .25s}#tabs [aria-selected=true]{color:#3a1206;font-weight:900}
+ol,ul:not(.list){margin:6px 0;padding-left:1.3em}ol li,ul:not(.list) li{margin:4px 0;color:#eccfa4}dl{margin:8px 0;display:grid;gap:8px}dl div{padding:10px 14px;border-radius:14px;background:#1f0408;box-shadow:inset 0 0 0 1px #c98f3a3d}dt{color:#ffd98c;font-size:18px}dd{margin:2px 0 0;font-size:15px;color:#eccfa4}.body h3:first-child{margin-top:4px}article{padding-bottom:12px;border-bottom:1px solid #c98f3a33}time{margin-left:8px;font-size:14px;color:var(--soft)}
 #pays{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:14px}
 #pays div{background:#f7e8c6;color:#3a0a10;border-radius:14px;padding:8px;text-align:center;line-height:1.3}
-#pays canvas{width:84px;height:84px;display:block;margin:auto}#pays b{font:400 24px/1.1 "Abril Fatface","Noto Serif SC",serif;display:block}
+#pays canvas{width:84px;height:84px;display:block;margin:auto}#pays b{font:400 24px/1.1 "Finch Num","Finch Text",serif;display:block}
 #lines{display:flex;gap:12px;flex-wrap:wrap}#lines svg{width:72px;height:72px}
-#power,#shopb{position:absolute;bottom:14px;width:68px;height:68px;border-radius:50%;padding:0;color:#ffe6b4;background:radial-gradient(circle at 50% 25%,#7a1a2a,#35070f 75%);box-shadow:inset 0 0 0 2px #f0c677,inset 0 0 0 5px #2a050b,inset 0 0 0 6px #a8742c80,0 6px 16px #0009;font-weight:900;line-height:1.1;transition:transform .22s var(--ease),filter .22s}
-#power{left:14px;background:radial-gradient(circle,var(--wine) 60%,#0000 61%),conic-gradient(#ffb43c var(--e,0%),#1c0307 0);box-shadow:0 0 0 2px #f0c677,0 6px 16px #0009}
-#power small{display:block;font-size:13px;font-weight:600;color:#ffd9a0}
-#power[data-on=full],#power[data-on=armed]{background:var(--ruby);box-shadow:0 0 0 2px #ffe0a0,0 0 24px #ff8a2c}
-#shopb{right:14px}#shopb[data-can=true]{color:#3a1206;background:radial-gradient(circle at 50% 22%,#fff0bd,#e9b355 55%,#b97526);box-shadow:inset 0 0 0 2px #fff0c4,inset 0 0 0 3px #8a5418,0 6px 16px #0009}
+#power{position:absolute;left:14px;bottom:150px;width:68px;height:68px;border-radius:50%;padding:0;color:#fff1d2;line-height:1.1;background:radial-gradient(circle at 50% 25%,#ff5a3c,#a30d1c 75%);box-shadow:0 0 0 2px #ffe0a0,0 0 24px #ff8a2c;animation:beat 1.1s infinite alternate}#power[data-on=armed]{animation:none;background:radial-gradient(circle at 50% 25%,#ffd97a,#d0801c 80%);color:#3a1206}@keyframes beat{to{box-shadow:0 0 0 2px #ffe0a0,0 0 40px #ffae4c}}
+#power small{display:block;font-size:13px;font-weight:400;color:#ffd9a0}
 .list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .list li{display:flex;align-items:center;gap:14px;background:linear-gradient(#2b060c,#1f0408);box-shadow:inset 0 0 0 1px #c98f3a3d;border-radius:16px;padding:12px}
 .list li>div{flex:1}.list li>i{flex:none;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#fffc 0 4%,#fff0 26%),radial-gradient(circle at 40% 32%,var(--a),color-mix(in srgb,var(--a) 45%,#000));box-shadow:0 0 0 3px var(--b),0 0 0 4px #0008,0 4px 10px #0008;margin:4px}
-.list img{flex:none;width:68px;height:68px;border-radius:14px;box-shadow:0 0 0 1px #c98f3a80}.list p{font-size:14px;line-height:1.45;margin:3px 0 0;color:#eccfa4}.list b{font-weight:900}.list .k{flex:none;min-width:84px}
+.list img{flex:none;width:68px;height:68px;border-radius:14px;box-shadow:0 0 0 1px #c98f3a80}.list p{font-size:14px;line-height:1.45;margin:3px 0 0;color:#eccfa4}.list b{font-weight:400;font-size:19px}.list .k{flex:none;min-width:84px}
 .pips{display:inline-flex;gap:4px;margin-left:10px;vertical-align:middle}.pips i{width:10px;height:10px;border-radius:50%;background:#5c1520}.pips .on{background:#ffb43c;box-shadow:0 0 6px #ff9a2c}
 textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--ivory);border:1px solid var(--brass);border-radius:12px;padding:10px;resize:vertical;user-select:text;-webkit-user-select:text}.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-@media(max-width:620px){#bar{gap:8px 14px;padding-top:9px}b.num{font-size:23px}.k{padding:0 11px}.keys{gap:6px}
+@media(max-width:620px){b.num{font-size:23px}#credit{font-size:31px}.k{padding:0 11px}
  dialog{width:100vw;height:84vh;height:84dvh;margin:auto 0 0;border-radius:24px 24px 0 0;box-shadow:inset 0 1px 0 #f0c677,inset 0 4px 0 #2a050b,inset 0 5px 0 #a8742c80,0 -20px 60px #000a}
  @keyframes in{from{transform:translateY(100%)}}@keyframes out{to{transform:translateY(100%)}}
  dialog[open]{animation-duration:.46s}dialog.out{animation-duration:.24s}.head{padding:18px 16px 12px}.body{padding-inline:16px}.list li{gap:12px;padding:10px}.list img{width:60px;height:60px}.list li>i{width:52px;height:52px}.list .k{min-width:72px}}
-@media(max-width:400px){.keys .k{padding:0 8px}}
-@media(prefers-reduced-motion:reduce){dialog,dialog::backdrop,#tabs::before,.k{animation-duration:.01s!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){dialog,dialog::backdrop,
+.seg::before,.k,#power{animation-duration:.01s!important;transition:none!important}}
 [hidden]{display:none!important}
-@media(max-height:520px){#bar{padding-block:6px}dialog{height:96vh;height:96dvh}}
+@media(max-height:520px){#hud{padding-top:4px;padding-bottom:6px}#hint{bottom:96px}dialog{height:96vh;height:96dvh}#vtry,#vnote{display:none}#card{width:330px;right:12px;top:calc(50% + 24px);padding:12px 16px}#card h3{font-size:25px}#card p{font-size:15px;margin-top:6px}.vrow{margin-top:8px}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.min.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head>
 <body>
 <main id="stage">
-  <canvas id="gl" tabindex="0" aria-label="老虎机。按空格拉杆，转动时再按一次拍停。"></canvas>
+  <canvas id="gl" tabindex="0" aria-label="老虎机。按住右边的摇杆往下拉到底开转，转动时点滚轮拍停。"></canvas>
   <div id="free" hidden><span></span></div>
-  <div id="hint"><span>往下拽拉杆开转，左右拖动机台可以转着看</span></div>
+  <div id="bubble" hidden><span></span></div>
+  <div id="hint"><span>按住右边的摇杆，往下拉到底</span></div>
   <button id="power" hidden><span>发威</span><small></small></button>
-  <button id="shopb"><span>升级</span></button>
-  <div id="load"><h1>金雀老虎机</h1><p>正在擦亮黄铜</p><i></i></div>
-</main>
-<footer id="bar">
-  <div class="read"><span>余额</span><b class="num" id="credit">0</b></div>
-  <div class="bet"><button class="k" id="less" aria-label="减少押注">−</button><span class="read"><span>押注</span><b class="num" id="bet">0</b></span><button class="k" id="more" aria-label="增加押注">+</button></div>
-  <div class="keys"><button class="k" id="auto" aria-pressed="false">自动</button><button class="k" id="turbo" aria-pressed="false">快速</button><button class="k" id="sound" aria-pressed="true">声音</button><button class="k" id="music" aria-pressed="true">音乐</button><button class="k" id="tilt" aria-pressed="false" hidden>体感</button><button class="k" id="info">赔率</button></div>
-</footer>
-<div class="sr" role="status" aria-live="polite" id="say"></div>
-<dialog id="table" aria-labelledby="tt">
-  <div class="head"><div class="top"><h2 id="tt">赔率与玩法</h2><button class="k x" id="close" aria-label="关闭"></button></div></div>
-  <div class="body">
-  <p>同一条线上三个相同符号即中奖。下面是每条线的赔率，乘以单线押注（总押注的五分之一）。</p>
-  <div id="pays"></div>
-  <h3>五条中奖线</h3><div id="lines"></div>
-  <h3>热度</h3><p>连续中奖会把灯管一节节点亮，奖金倍数依次为 ×1、×2、×3、×5。空一把就熄火归零。</p>
-  <h3>免费旋转</h3><p>三个滚轮各停出一颗金蛋，送 8 次免费旋转。期间热度只升不降，再集齐一次加 4 次。</p>
-  <h3>头奖</h3><p>三只金雀停在正中一线，赢走整个头奖池。奖池每转一次都会上涨，并随押注大小等比例变化。</p>
-  <h3>拍停</h3><p>滚轮转动时，点一下滚轮、红按钮或空格，三个轮子立刻砸停。结果在拉杆时就已随机决定，拍停只改变节奏，不影响输赢。</p>
-  <h3>转着看</h3><p>按住机台左右拖，可以转到侧面看。手机上打开“体感”后，扭动手机机台就跟着转，歪着拿金币会滑到一边，用力晃金币会跳起来。体感需要在 Safari 或 Chrome 里打开这个页面。</p>
-  <h3>升级</h3><p>赢来的筹码可以买六种技能，让中奖更容易，也可以换五级外观。每升一级外观，奖金多 5%，押注上限也更高。</p>
-  <h3>存档</h3><p id="savest"></p>
-  <textarea id="code" rows="2" aria-label="存档码" placeholder="把存档码粘贴到这里" spellcheck="false"></textarea>
-  <div class="row"><button class="k" id="copy">复制存档码</button><button class="k" id="paste">读取存档码</button><button class="k" id="reset">重新开始</button></div><p id="codemsg" role="status"></p>
-  <p id="rtp"></p>
+  <div id="hud">
+    <button class="orb" id="vaultb">宝库</button>
+    <div id="dash"><b class="num foil" id="credit" aria-label="余额">0</b><div class="bet"><button class="k" id="less" aria-label="减少押注">−</button><span class="read"><span>押注</span><b class="num" id="bet">0</b></span><button class="k" id="more" aria-label="增加押注">+</button></div></div>
+    <button class="orb" id="menub">菜单</button>
   </div>
-</dialog>
+  <section id="vault" aria-label="宝藏库" hidden>
+    <div id="vhead"><h2 class="foil">宝藏库</h2><div id="vtabs" class="seg" role="tablist"><button role="tab" data-t="levers" aria-selected="true">摇杆</button><button role="tab" data-t="skins" aria-selected="false">机台</button></div><button class="k x" id="vx" aria-label="离开宝藏库"></button></div>
+    <div id="card">
+      <div class="cardtop"><h3 class="foil" id="vname"></h3><span class="purse"><span>筹码</span><b class="num" id="vcredit"></b></span></div>
+      <p id="vnote"></p><p id="vperk"></p><p id="vtry"></p>
+      <div class="vrow"><button class="k arr" id="vprev" aria-label="上一件">‹</button><div id="vstrip"></div><button class="k arr" id="vnext" aria-label="下一件">›</button></div>
+      <div class="vrow"><button class="k buy" id="vact" style="flex:1;height:48px;font-size:19px"></button></div>
+    </div>
+  </section>
+  <div id="veil"></div>
+  <div id="load"><h1 class="foil">金雀</h1><p>正在擦亮黄铜</p><i></i></div>
+</main>
+<div class="sr" role="status" aria-live="polite" id="say"></div>
 <dialog id="shop" aria-labelledby="st">
   <div class="head">
-    <div class="top"><h2 id="st">升级老虎机</h2><button class="k x" id="shopx" aria-label="关闭"></button></div>
-    <div class="purse"><span>筹码</span><b class="num" id="wallet"></b><p id="est" aria-live="polite"></p></div>
-    <div id="tabs" role="tablist"><button role="tab" data-t="skills" aria-controls="skills" aria-selected="true">技能</button><button role="tab" data-t="levers" aria-controls="levers" aria-selected="false">摇杆</button><button role="tab" data-t="skins" aria-controls="skins" aria-selected="false">外观</button></div>
+    <div class="top"><h2 id="st" class="foil">菜单</h2><button class="k x" id="shopx" aria-label="关闭"></button></div>
+    <div id="tabs" class="seg" style="--n:4" role="tablist"><button role="tab" data-t="skillp" aria-controls="skillp" aria-selected="true">技能</button><button role="tab" data-t="rules" aria-controls="rules" aria-selected="false">玩法</button><button role="tab" data-t="news" aria-controls="news" aria-selected="false">更新</button><button role="tab" data-t="setup" aria-controls="setup" aria-selected="false">设置</button></div>
   </div>
-  <div class="body"><ul id="skills" class="list"></ul><ul id="levers" class="list" hidden></ul><ul id="skins" class="list" hidden></ul></div>
+  <div class="body">
+    <div id="skillp"><div class="purse" style="margin-bottom:12px"><span>筹码</span><b class="num" id="wallet"></b><p id="est" aria-live="polite"></p></div><ul id="skills" class="list"></ul></div>
+    <div id="rules" hidden>
+      <h3>三步上手</h3>
+      <ol><li>用下面的加减号选押注。</li><li>按住右边的摇杆，往下拉到底。只有拉摇杆能开转。</li><li>同一条线上停出三个相同的符号就是三连，奖金马上到账。</li></ol>
+      <h3>符号和赔率</h3><p>奖金 = 单线押注（总押注的五分之一）× 赔率 × 热度 × 机台加成。金雀是百搭，能代替除金蛋以外的任何符号。</p>
+      <div id="pays"></div>
+      <h3>五条中奖线</h3><div id="lines"></div>
+      <h3>拍停</h3><p>转动时点一下滚轮、红按钮或按空格，三个轮子立刻砸停。结果在拉下摇杆时就已随机决定，拍停不影响输赢。</p>
+      <h3>热度</h3><p>连续中奖会把灯管一节节点亮，奖金倍数依次为 ×1、×2、×3、×5。空一把就熄火归零。</p>
+      <h3>免费旋转</h3><p>三个滚轮各停出一颗金蛋，送 8 次免费旋转，自动转完。期间热度只升不降，再集齐一次加 4 次。</p>
+      <h3>大奖</h3><p>一把赢到总押注的 8 倍叫大赢，25 倍叫狂赢，80 倍叫暴赢。三只金雀自然停在正中一线是头奖，赢走整个奖池。奖池每转一次都会上涨。</p>
+      <h3>五款摇杆的本事</h3><dl id="perks"></dl><p>免费旋转时，老主顾和落雷不起作用，其他三种照常。</p>
+      <h3>五级机台</h3><dl id="looks"></dl><p>机台要按顺序解锁。换回旧外观不影响已经拿到的加成。</p>
+      <h3>六种技能</h3><p>在技能页用筹码升级，每种 5 级，和摇杆的本事可以叠加。金雀发威充满后，主页左边会亮起“发威”按钮，点亮它再拉摇杆。</p>
+      <h3>逗金雀</h3><p>点一下机顶的金雀，它会打招呼、转圈、唱歌或者飞一圈。按住它左右蹭是摸头。一直戳它会生气。</p>
+      <h3>送筹码</h3><p>现在是测试期，筹码少于当前押注时，金雀会立刻送 10,000，不够就再送。</p>
+      <h3>演出快慢</h3><p>设置里的快速模式会缩短等待，三连的步骤都保留。大奖数钱时点一下画面可以跳过。系统开了“减弱动态效果”时，震动和闪光会变弱。</p>
+      <h3>转着看</h3><p>按住机台左右拖，可以转到侧面看。手机上打开“体感”后，扭动手机机台就跟着转。体感需要在 Safari 或 Chrome 里打开这个页面。</p>
+      <h3>返还率</h3><p id="rtp"></p>
+    </div>
+    <div id="news" hidden>
+      <article><h3>2.0 宝藏库 <time>2026-12-28</time></h3><ul><li>主页只留机台、余额、押注和两个入口，其他都收进宝库和菜单。</li><li>新增宝藏库：五款摇杆摆在展台上，每一根都能真的拉，先试手感和音效再换。五级机台可以转着看、免费试转。</li><li>五款摇杆各有手感、拉动声和本事：老主顾、落雷、斩击、狂飙、龙焰。</li><li>五级机台停轮时的声音各不相同。</li><li>只有拉摇杆能开转，去掉了自动和按钮开转。</li><li>三连重做：格子依次砸亮、光柱拔起。大奖加入烟花、金箔和合唱。</li><li>金雀可以互动。</li><li>全新字体。</li><li>筹码不够押注时立刻送 10,000。修正了送的筹码要再拉一次才显示的问题。</li></ul></article>
+      <article><h3>1.3 更清晰更流畅 <time>2026-12-28</time></h3><ul><li>手机按原生分辨率画，电脑按 2 倍精度画。</li><li>修正第一次转动会卡一下的问题，每帧绘制次数减少约四成。</li><li>重做摇杆光效和升级面板。</li><li>修正双击误放大，以及切出去再回来没声音的问题。</li></ul></article>
+      <article><h3>1.2 五款摇杆 <time>2026-12-28</time></h3><ul><li>新增五款摇杆。</li><li>转动声改成跟着音乐走的琶音。</li><li>新增存档码，手机画面更省电。</li></ul></article>
+      <article><h3>1.1 升级和体感 <time>2026-12-28</time></h3><ul><li>赢来的筹码可以升级六种技能和五级外观。</li><li>手机上可以用体感转动机台。</li></ul></article>
+      <article><h3>1.0 开张 <time>2026-12-28</time></h3><ul><li>第一版金雀老虎机：三轮五线、热度、免费旋转和头奖。</li></ul></article>
+    </div>
+    <div id="setup" hidden>
+      <div class="opts"><button class="k" id="sound" aria-pressed="true">声音</button><button class="k" id="music" aria-pressed="true">音乐</button><button class="k" id="turbo" aria-pressed="false">快速模式</button><button class="k" id="tilt" aria-pressed="false" hidden>体感</button></div>
+      <h3>存档</h3><p id="savest"></p>
+      <textarea id="code" rows="2" aria-label="存档码" placeholder="把存档码粘贴到这里" spellcheck="false"></textarea>
+      <div class="row"><button class="k" id="copy">复制存档码</button><button class="k" id="paste">读取存档码</button><button class="k" id="reset">重新开始</button></div><p id="codemsg" role="status"></p>
+    </div>
+  </div>
 </dialog>
 <script type="module" src="js/main.js"></script>
 </body>

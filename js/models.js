@@ -127,7 +127,7 @@ export function canvasTex(w, h, draw) {
 function plaque(txt) {
   const t = canvasTex(256, 96, (x, w, h) => {
     x.fillStyle = '#8f0716'; x.fillRect(0, 0, w, h);
-    x.fillStyle = '#ffe9b8'; x.font = '900 66px "Noto Serif SC",serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, w / 2, h / 2 + 2);
+    x.fillStyle = '#ffe9b8'; x.font = '70px "Finch Text",serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, w / 2, h / 2 + 2);
   });
   return group(mesh(new RoundedBoxGeometry(.66, .28, .1, 3, .04), MAT.gold, [0, 0, 0]),
     mesh(new THREE.PlaneGeometry(.58, .21), std({ map: t, roughness: .35 }), [0, 0, .056]));
@@ -338,8 +338,8 @@ export function buildMachine() {
     const st = { v: '0' };
     const tex = canvasTex(640, 220, (c, w, h) => {
       const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1a0508'); g.addColorStop(1, '#2c090c'); c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#d98a5a'; c.font = '900 54px "Noto Serif SC",serif'; c.textAlign = 'center'; c.fillText(label, w / 2, 62);
-      c.fillStyle = '#ffe2a6'; let f = 138; do c.font = `${f -= 6}px "Abril Fatface",serif`; while (c.measureText(st.v).width > w - 50); c.textBaseline = 'middle'; c.fillText(st.v, w / 2, 148); c.textBaseline = 'alphabetic';
+      c.fillStyle = '#d98a5a'; c.font = '58px "Finch Text",serif'; c.textAlign = 'center'; c.fillText(label, w / 2, 62);
+      c.fillStyle = '#ffe2a6'; let f = 138; do c.font = `${f -= 6}px "Finch Num",serif`; while (c.measureText(st.v).width > w - 50); c.textBaseline = 'middle'; c.fillText(st.v, w / 2, 148); c.textBaseline = 'alphabetic';
     });
     const g = group(mesh(new RoundedBoxGeometry(1.86, .72, .1, 4, .05), MAT.gold), mesh(new THREE.PlaneGeometry(1.72, .59), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.25, 1.25, 1.25) }), [0, 0, .052]));
     g.position.set(x, 0, .02); slope.add(g); return { set(v) { v = String(v); if (v !== st.v) { st.v = v; tex.redraw(); } } };

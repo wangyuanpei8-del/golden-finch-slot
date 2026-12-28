@@ -2,15 +2,15 @@
 import * as M from './math.js';
 
 const KEY = 'finch-slot-v1', DEV = 'finch-slot-device';
-export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, tilt: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
+export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, tilt: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, zap: 0, pulled: false, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
 const int = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d;
 // 任何来源的存档都先过一遍，坏数据不会把游戏弄坏
 export function clean(o) {
   const s = structuredClone(FRESH); if (!o || typeof o !== 'object') o = {};
   s.credit = int(o.credit, 0, 1e15, s.credit); s.skin = int(o.skin, 1, M.SKINS.length, 1); s.look = int(o.look, 1, s.skin, s.skin); s.bet = int(o.bet, 0, M.maxBet(s.skin), 3);
-  s.jack = Number.isFinite(o.jack) ? Math.min(1e6, Math.max(M.JACKPOT_BASE, o.jack)) : s.jack; s.heat = int(o.heat, 0, 4, 0); s.free = int(o.free, 0, 999, 0); s.freeWon = int(o.freeWon, 0, 1e15, 0); s.energy = int(o.energy, 0, 99, 0); s.losses = int(o.losses, 0, 1e6, 0);
+  s.jack = Number.isFinite(o.jack) ? Math.min(1e6, Math.max(M.JACKPOT_BASE, o.jack)) : s.jack; s.heat = int(o.heat, 0, 4, 0); s.free = int(o.free, 0, 999, 0); s.freeWon = int(o.freeWon, 0, 1e15, 0); s.energy = int(o.energy, 0, 99, 0); s.losses = int(o.losses, 0, 1e6, 0); s.zap = int(o.zap, 0, 99, 0);
   for (const k in M.SKILLS) s.lv[k] = int(o.lv?.[k], 0, 5, 0);
-  for (const k of ['sound', 'music', 'turbo', 'tilt', 'armed']) if (typeof o[k] === 'boolean') s[k] = o[k];
+  for (const k of ['sound', 'music', 'turbo', 'tilt', 'armed', 'pulled']) if (typeof o[k] === 'boolean') s[k] = o[k];
   if (Array.isArray(o.levers)) s.levers = [...new Set([1, 2, ...o.levers.filter(n => Number.isInteger(n) && n > 0 && n <= M.LEVERS.length)])]; s.lever = s.levers.includes(o.lever) ? o.lever : 2;
   s.t = int(o.t, 0, 1e14, 0); s.synced = int(o.synced, 0, 1e14, 0); return s;
 }

@@ -59,11 +59,27 @@ function noise({ t = 0, a = .001, d = .1, v = .3, type = 'bandpass', f = 1500, f
 }
 const metal = (f, v, d, o = {}) => [1, 2.32, 4.25, 6.63].forEach((r, i) => tone({ f: f * r, v: v / (i + 1), d: d / (1 + i * .6), ...o }));
 
+// 每套外观停轮时的余音不一样
+let skin = 1; export const setVoice = n => skin = n;
+function voice(r, k, pan) {
+  const f = [392, 494, 587][r], o = { pan, wet: .3 };
+  if (skin === 1) metal(f, .075 * k, .4, o);
+  if (skin === 2) [2, 3.01, 5.2].forEach((m, i) => tone({ f: f * m * 1.5, d: .9 - i * .2, v: .1 * k / (i + 1), ...o, wet: .7 })); // 水晶杯
+  if (skin === 3) [0, 4, 7].forEach((s, i) => tone({ f: f * 2 * 2 ** (s / 12), t: i * .035, d: .45, v: .09 * k, type: 'triangle', ...o, wet: .5 })); // 八音盒
+  if (skin === 4) { [1, 1.48, 2.1, 2.9].forEach((m, i) => tone({ f: f * .33 * m, d: 1.5 - i * .25, v: .2 * k / (i + 1), ...o, wet: .7 })); tone({ f: 60, f2: 36, d: .4, v: .5 * k }); } // 大铜锣
+  if (skin === 5) for (const m of [1, 1.5, 2.01, 3]) tone({ f: f * m, f2: f * m * 1.03, t: .01, a: .05, d: 1, v: .065 * k, type: 'triangle', ...o, wet: .8 }); // 极光合成音
+}
 let lastCoin = 0;
 export const sfx = {
   click() { noise({ f: 3200, d: .025, v: .25 }); tone({ f: 900, f2: 500, d: .03, v: .12, type: 'square' }); },
   // 棘齿：越往下拉越沉、音越高
-  ratchet(k) { noise({ f: 2600, d: .012, v: .5, q: 2, pan: .4 }); tone({ f: 210 + k * 190, f2: 95 + k * 60, d: .06, v: .5, type: 'square', lp: 1500, pan: .4 }); tone({ f: 1150 + k * 700, d: .05, v: .12, type: 'triangle', pan: .4 }); },
+  ratchet(k, n = 1) {
+    if (n === 2) { tone({ f: 120 + k * 60, f2: 48, d: .13, v: .8, type: 'square', lp: 700, pan: .3 }); noise({ f: 900, f2: 300, d: .06, v: .5, type: 'lowpass', pan: .3 }); tone({ f: R(1800, 3400), f2: R(300, 700), d: .05, v: .05 + k * .08, type: 'sawtooth', pan: .4 }); return; }
+    if (n === 3) { const f = 1500 + k * 1900; tone({ f, f2: f * 1.04, a: .01, d: .16, v: .05, pan: .3, wet: .4 }); noise({ f: 4200 + k * 2600, a: .012, d: .05, v: .16, q: 5, pan: .3, wet: .2 }); return; }
+    if (n === 4) { const f = 46 + k * 88; for (const m of [1, 1.5]) tone({ f: f * m, f2: f * m * .8, d: .085, v: .34, type: 'sawtooth', lp: 900 + k * 1500 }); noise({ f: 300, d: .05, v: .3, type: 'lowpass' }); return; }
+    if (n === 5) { noise({ f: 700 + k * 500, f2: 380, a: .012, d: .09, v: .5, q: 2.5, pan: .3 }); tone({ f: 88 + k * 30, f2: 60, a: .02, d: .2, v: .24, type: 'sawtooth', lp: 500, wet: .3 }); metal(720 + k * 300, .035, .16, { pan: .35 }); return; }
+    noise({ f: 2600, d: .012, v: .5, q: 2, pan: .4 }); tone({ f: 210 + k * 190, f2: 95 + k * 60, d: .06, v: .5, type: 'square', lp: 1500, pan: .4 }); tone({ f: 1150 + k * 700, d: .05, v: .12, type: 'triangle', pan: .4 });
+  },
   // 拉到底的一击：公共的重击 + 每款摇杆自己的音色
   leverHit(n) {
     tone({ f: 105, f2: 27, d: .5, v: 1.15 }); tone({ f: 230, f2: 58, d: .14, v: .7, type: 'square', lp: 1100, pan: .3 }); noise({ f: 1700, f2: 260, d: .075, v: .95, type: 'lowpass', pan: .3 }); metal(330, .14, .5, { pan: .35, wet: .3 });
@@ -87,7 +103,7 @@ export const sfx = {
   stop(r, hard) {
     const k = hard ? 1.35 : 1, pan = (r - 1) * .35;
     tone({ f: 170 + r * 18, f2: 42, d: .17, v: .95 * k, pan }); noise({ f: 900, d: .05, v: .85 * k, type: 'lowpass', pan }); noise({ f: 3800, d: .018, v: .5 * k, pan });
-    tone({ f: 240, f2: 110, t: .012, d: .06, v: .3, type: 'square', lp: 900, pan }); metal([392, 494, 587][r], .075 * k, .4, { pan, wet: .25 });
+    tone({ f: 240, f2: 110, t: .012, d: .06, v: .3, type: 'square', lp: 900, pan }); voice(r, k, pan);
   },
   near() { tone({ f: 330, f2: 220, d: .3, v: .12, type: 'triangle', wet: .3 }); tone({ f: 277, f2: 185, t: .14, d: .4, v: .12, type: 'triangle', wet: .3 }); },
   heart(k) { tone({ f: 72, f2: 40, d: .13, v: .9 }); tone({ f: 62, f2: 36, t: .17, d: .16, v: .7 }); tone({ f: 180 + k * 420, f2: 230 + k * 480, d: .3, a: .08, v: .05 + k * .06, type: 'sawtooth', lp: 1600, wet: .5 }); },
@@ -108,6 +124,20 @@ export const sfx = {
       tone({ f: 130, f2: 50, t, d: .18, v: .55 }); noise({ t, f: 5000, d: last ? .9 : .08, v: .12, type: 'highpass', wet: .3 }); }
   },
   chirp(k = 1) { for (let i = 0; i < k; i++) { const f = R(2500, 3100), t = i * .11; tone({ f, f2: f * 1.45, t, d: .05, a: .008, v: .075, wet: .25 }); tone({ f: f * 1.4, f2: f * .95, t: t + .05, d: .05, a: .005, v: .06, wet: .25 }); } },
+  // 三连：三记往上走的重音，最后一记带和弦
+  tri(i, l = 0) { const b = 60 + l * 2, m = [0, 4, 7][i]; tone({ f: 110 + i * 22, f2: 44, d: .22, v: .85 }); noise({ f: 5200, d: .05, v: .3, type: 'highpass', wet: .3 }); for (const o of i === 2 ? [0, -3, -7, 12] : [0, 12]) { tone({ f: mtof(b + m + o), d: .45 + i * .2, v: .13, type: 'triangle', wet: .5 }); tone({ f: mtof(b + m + o + 12), d: .3, v: .06, wet: .5 }); } },
+  // 大奖前的抽气和落地时的合唱
+  riser(d = .5) { noise({ f: 300, f2: 7000, a: d * .92, d: .05, v: .5, q: .7, wet: .3 }); tone({ f: 110, f2: 880, a: d * .9, d, v: .1, type: 'sawtooth', lp: 3000, wet: .4 }); },
+  choir(l) { const c = [0, 7, 12, 16, 19, 24]; for (const s of c) for (const dt of [-.004, .004]) tone({ f: mtof(48 + s) * (1 + dt), a: .12, d: 1.8 + l * .4, v: .045, type: 'sawtooth', lp: 2400, pan: dt * 120, wet: .8 }); for (let i = 0; i < 10 + l * 5; i++) tone({ f: mtof(84 + [0, 4, 7, 12][i % 4] + (i >> 2) * 3 % 12), t: .1 + i * .055, d: .35, v: .05, wet: .7, pan: Math.sin(i) * .7 }); },
+  rocket() { tone({ f: 500, f2: 1900, a: .05, d: .4, v: .035, wet: .4 }); },
+  firework() { const p = R(-.7, .7); tone({ f: 130, f2: 34, d: .35, v: .55, pan: p }); noise({ f: 3200, f2: 500, d: .3, v: .4, type: 'lowpass', pan: p, wet: .6 }); for (let i = 0; i < 9; i++) noise({ t: .12 + R(0, .5), f: R(4000, 8000), d: .015, v: .14, pan: p + R(-.2, .2), wet: .3 }); },
+  slash() { noise({ f: 7000, f2: 900, a: .01, d: .16, v: .6, q: 1.5, wet: .4 }); [2350, 3520, 5270].forEach((f, i) => tone({ f, f2: f * .97, t: .03, d: .7 - i * .15, v: .1, wet: .6 })); },
+  thunder() { sfx.boom(.8); for (let i = 0; i < 4; i++) tone({ f: R(1500, 3200), f2: R(130, 320), t: i * .03, d: R(.04, .1), v: .18, type: 'sawtooth', wet: .4 }); },
+  flame() { noise({ f: 500, f2: 1600, a: .1, d: .6, v: .6, q: .8, wet: .4 }); for (const f of [1, 1.26, 1.51]) tone({ f: 150 * f, f2: 62 * f, a: .06, d: .7, v: .2, type: 'sawtooth', lp: 1400, wet: .4 }); },
+  sing(k) { const S = [[76, 79, 83, 81, 79, 84], [79, 76, 79, 84, 83, 88], [83, 81, 79, 76, 79, 91]][k % 3]; S.forEach((m, i) => { const f = mtof(m + 12); tone({ f, f2: f * 1.02, t: i * .13, a: .012, d: .12, v: .1, wet: .35 }); tone({ f: f * 1.5, f2: f * 1.3, t: i * .13, d: .04, v: .035, wet: .3 }); }); },
+  huff() { tone({ f: 900, f2: 520, a: .02, d: .16, v: .1, type: 'triangle', wet: .2 }); tone({ f: 780, f2: 430, t: .2, a: .02, d: .24, v: .1, type: 'triangle', wet: .2 }); },
+  purr() { for (let i = 0; i < 4; i++) tone({ f: 1500 + i * 60, f2: 1700, t: i * .06, a: .01, d: .045, v: .04, wet: .3 }); },
+  door() { tone({ f: 70, f2: 40, a: .05, d: .7, v: .6, type: 'triangle', wet: .4 }); [0, .1, .2].forEach(t => { noise({ t, f: 1400, d: .03, v: .4 }); metal(240, .06, .3, { t, wet: .4 }); }); metal(520, .1, 1.4, { t: .35, wet: .7 }); },
   sad() { tone({ f: 1900, f2: 1150, d: .22, a: .02, v: .05, wet: .2 }); },
   egg(i) { const f = mtof(76 + i * 5); [1, 2, 3.01].forEach((k, j) => tone({ f: f * k, d: .9, v: .16 / (j + 1), wet: .6 })); tone({ f: 90, f2: 40, d: .25, v: .6 }); },
   beat() { noise({ f: 1500, d: .03, v: .2 }); },
