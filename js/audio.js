@@ -144,6 +144,10 @@ const raw = {
   door() { tone({ f: 70, f2: 40, a: .05, d: .7, v: .6, type: 'triangle', wet: .4 }); [0, .1, .2].forEach(t => { noise({ t, f: 1400, d: .03, v: .4 }); metal(240, .06, .3, { t, wet: .4 }); }); metal(520, .1, 1.4, { t: .35, wet: .7 }); },
   sad() { tone({ f: 1900, f2: 1150, d: .22, a: .02, v: .05, wet: .2 }); },
   egg(i) { const f = mtof(76 + i * 5); [1, 2, 3.01].forEach((k, j) => tone({ f: f * k, d: .9, v: .16 / (j + 1), wet: .6 })); tone({ f: 90, f2: 40, d: .25, v: .6 }); },
+  // 金雀啄木头、蛋壳裂开、砸开金蛋
+  peck() { tone({ f: 820, f2: 300, d: .05, v: .5, type: 'triangle' }); noise({ f: 2600, d: .02, v: .5, q: 2 }); tone({ f: 190, f2: 90, d: .09, v: .5 }); },
+  crack() { for (let i = 0; i < 6; i++) noise({ t: i * .028 + R(0, .015), f: R(2200, 5200), d: .02, v: .4 - i * .05, q: 3, wet: .15 }); tone({ f: 240, f2: 90, d: .1, v: .5 }); metal(880, .06, .5, { t: .06, wet: .5 }); },
+  tada() { [72, 76, 79, 84, 88].forEach((m, i) => { tone({ f: mtof(m), t: i * .06, d: i === 4 ? 1 : .3, v: .15, type: 'triangle', wet: .5 }); tone({ f: mtof(m + 12), t: i * .06, d: .3, v: .05, wet: .6 }); }); },
   mar() { tone({ f: 440, d: .16, v: .13, wet: .12 }); tone({ f: 1729, d: .035, v: .045 }); tone({ f: 620, f2: 330, d: .022, v: .06, type: 'triangle' }); },
 };
 
@@ -189,47 +193,70 @@ for (const n of Object.keys(raw)) sfx[n] = ['spinStart', 'spinLevel', 'spinStop'
 // 进游戏后在空闲时录好，常用的排前面
 let prepared = false; export function prepare() {
   if (prepared) return; prepared = true; const q = (n, ...L) => (L.length ? L : [[]]).forEach(a => want(n, a));
-  jobs.push({ m: 'jazz', f: () => loop(style, false) }); q('click'); q('mar'); q('coin', [1]); stops(); for (const l of [1, 2, 3, 4, 5]) q('leverHit', [l]); q('leverBack'); q('spring'); q('tick'); q('count', [.5]); q('whoosh'); q('chirp', [1], [2], [3], [4]); q('cool'); q('near'); q('sad');
-  for (let l = 1; l < 5; l++) { q('tri', [0, l], [1, l], [2, l]); q('win', [l, 4], [l, 6], [l, 9]); q('heat', [l]); } q('egg', [0], [1], [2]); q('heart', [0], [.25], [.5], [.75]); q('boom', [.5], [1], [1.15], [1.3], [1.45], [1.6]); q('riser', [.22], [.7]); q('fanfare', [0], [1], [2], [3], [4]); q('choir', [1], [2], [3], [4]); q('rocket'); q('firework'); q('thunder'); q('slash'); q('flame');
-  jobs.push({ m: 'jazz+', f: () => loop(style, true) }); q('door'); q('sing', [0], [1], [2]); q('purr'); q('huff');
+  { const st = style; jobs.push({ m: st, f: () => loop(st, false) }); } q('click'); q('mar'); q('coin', [1]); stops(); for (const l of [1, 2, 3, 4, 5]) q('leverHit', [l]); q('leverBack'); q('spring'); q('tick'); q('count', [.5]); q('whoosh'); q('chirp', [1], [2], [3], [4]); q('cool'); q('near'); q('sad');
+  for (let l = 1; l < 5; l++) { q('tri', [0, l], [1, l], [2, l]); q('win', [l, 4], [l, 6], [l, 9]); q('heat', [l]); } q('egg', [0], [1], [2]); q('heart', [0], [.25], [.5], [.75]); q('boom', [.5], [1], [1.15], [1.3], [1.45], [1.6]); q('riser', [.22], [.7]); q('fanfare', [0], [1], [2], [3], [4]); q('choir', [1], [2], [3], [4]); q('rocket'); q('firework'); q('thunder'); q('slash'); q('flame'); q('peck'); q('crack'); q('tada');
+  { const st = style; jobs.push({ m: st + '+', f: () => loop(st, true) }); } q('door'); q('sing', [0], [1], [2]); q('purr'); q('huff');
 }
 export const warmLever = n => { for (const k of [0, .2, .4, .6, .8, 1]) want('ratchet', [k, n]); want('leverHit', [n]); };
 function stops() { for (const r of [0, 1, 2]) for (const h of [false, true]) want('stop', [r, h]); }
 export const setVoice = n => { if (skin === n) return; skin = n; if (prepared) stops(); };
-export const audioStats = () => ({ clips: [...clips.values()].filter(c => c.length).length, left: jobs.length, mb: +([...clips.values()].flat().concat(Object.values(tracks)).reduce((a, b) => a + b.length * b.numberOfChannels * 4, 0) / 1e6).toFixed(1) });
+export const audioStats = () => ({ loud: Object.fromEntries(Object.entries(tracks).map(([k, b]) => { const d = b.getChannelData(0); let q = 0, p = 0; for (let i = 0; i < d.length; i += 3) { q += d[i] * d[i]; p = Math.max(p, Math.abs(d[i])); } return [k, `${Math.sqrt(q / (d.length / 3)).toFixed(3)}/${p.toFixed(2)}`]; })), clips: [...clips.values()].filter(c => c.length).length, left: jobs.length, mb: +([...clips.values()].flat().concat(Object.values(tracks)).reduce((a, b) => a + b.length * b.numberOfChannels * 4, 0) / 1e6).toFixed(1) });
 
-/* 背景音乐：走路低音 + 刷子鼓 + 电钢，免费旋转时换成快节奏。八小节录成一段循环播放 */
-let style = 'jazz', free = false, tense = false, loops = [], playing = ''; const tracks = {};
-const CH = [[43, [58, 62, 65, 69]], [48, [58, 62, 64, 69]], [41, [57, 60, 64, 67]], [38, [54, 60, 63, 66]]], BARS = 8, beatOf = f => (f ? 60 / 148 : 60 / 96) / 2;
+/* 背景音乐：每个场景一首，免费旋转时换成快节奏。八小节录成一段循环播放
+   ch 是四小节的和弦（低音、和弦音），bpm 是平时和免费旋转时的速度 */
+let style = 'jazz', free = false, tense = false, loops = [], playing = ''; const tracks = {}, BARS = 8;
+const STY = {
+  jazz: { bpm: [96, 148], ch: [[43, [58, 62, 65, 69]], [48, [58, 62, 64, 69]], [41, [57, 60, 64, 67]], [38, [54, 60, 63, 66]]] },
+  snow: { bpm: [84, 132], ch: [[41, [57, 60, 64, 67]], [43, [59, 62, 65, 67]], [40, [55, 59, 62, 64]], [45, [57, 60, 64, 67]]] },
+  sea: { bpm: [72, 128], ch: [[38, [57, 60, 64, 65]], [46, [57, 62, 65, 69]], [43, [58, 62, 65, 69]], [45, [55, 61, 64, 67]]] },
+  neon: { bpm: [108, 150], ch: [[45, [57, 60, 64, 67]], [41, [57, 60, 64, 69]], [48, [55, 60, 64, 67]], [43, [55, 59, 62, 69]]] },
+}, NAMES = [null, 'jazz', 'snow', 'sea', 'neon'], beatOf = (f, st = style) => 30 / STY[st].bpm[f ? 1 : 0];
+export const setStyle = n => { const v = NAMES[n]; if (!v || v === style) return; style = v; for (const k of Object.keys(tracks)) if (!k.startsWith(v) && !k.startsWith('jazz')) delete tracks[k]; startMusic(); if (prepared && !tracks[v + '+']) { jobs.push({ m: v + '+', f: () => style === v && loop(v, true) }); work(); } };
 export const setTense = v => { tense = v; if (ctx && musicOn) music.gain.setTargetAtTime(v ? .1 : .5, ctx.currentTime, .15); };
 export const setFree = v => { free = v; startMusic(); };
 function score(st, fr) {
-  const e = beatOf(fr), sw = fr ? 0 : .3; let t = .02;
+  const e = beatOf(fr, st), sw = fr || st !== 'jazz' ? 0 : .3, CH = STY[st].ch, bus = music; let t = .02;
+  const kick = v => tone({ f: 130, f2: 45, t, d: .13, v, bus }), hat = (v, d = .035) => noise({ t, f: 7200, d, v, type: 'highpass', bus }), snare = v => noise({ t, f: 1900, d: .13, v, q: .6, bus });
   for (let step = 0; step < BARS * 8; step++) {
-    const b = step % 8, bar = (step >> 3) % 4, [root, ch] = CH[bar], bus = music;
-    if (b % 2 === 0) { const nx = CH[(bar + 1) % 4][0], n = [root, root + 7, root + (bar === 2 ? 4 : 3), nx + 1][b / 2]; tone({ f: mtof(n), t, d: fr ? .2 : .42, a: .008, v: .42, type: 'triangle', lp: 700, bus }); }
-    noise({ t, f: 7200, d: b % 4 === 2 ? .09 : .035, v: b % 2 ? .035 : .06, type: 'highpass', bus });
-    if (b === 2 || b === 6) noise({ t, f: 1900, d: .13, v: fr ? .28 : .07, q: .6, bus });
-    if (fr && b % 4 === 0) tone({ f: 130, f2: 45, t, d: .13, v: .6, bus });
-    if (fr ? [0, 3, 6].includes(b) : (b === 0 || (b === 5 && bar % 2))) ch.forEach((n, i) => { tone({ f: mtof(n + (fr ? 12 : 0)), t: t + i * .008, d: fr ? .16 : 1.1, a: .01, v: .07, wet: .35, bus }); tone({ f: mtof(n + 12), t, d: .25, v: .02, bus }); });
-    if (!fr && Math.random() < .2) tone({ f: mtof(ch[Math.random() * 4 | 0] + 12), t, d: .5, a: .01, v: .05, type: 'triangle', wet: .35, bus });
+    const b = step % 8, bar = (step >> 3) % 4, late = step >= 32, [root, ch] = CH[bar];
+    if (st === 'snow') { // 八音盒：高音拨片走旋律，底下是很软的和弦，偶尔一声雪铃
+      const mel = [[12, 7, 9, 7], [11, 7, 5, 2], [9, 11, 12, 16], [16, 14, 12, 9]][bar], n = 72 + mel[b >> 1] - (late && b === 6 ? 5 : 0);
+      if (b % 2 === 0) { tone({ f: mtof(n + 12), t, a: .001, d: .9, v: .075, wet: .5, bus }); tone({ f: mtof(n + 12) * 3.01, t, a: .001, d: .12, v: .025, wet: .4, bus }); }
+      else if (late || fr) tone({ f: mtof(ch[(b >> 1) % 4] + 12), t, a: .001, d: .5, v: .04, wet: .5, bus });
+      if (b === 0) ch.forEach((m, i) => tone({ f: mtof(m), t: t + i * .03, a: .25, d: 1.9, v: .035, type: 'triangle', lp: 1500, wet: .4, bus })); if (b % 4 === 0) tone({ f: mtof(root + (b ? 7 : 0)), t, a: .01, d: .7, v: .26, type: 'triangle', lp: 600, bus });
+      if (b === 4 || (fr && b % 2 === 0)) for (const m of [1, 1.34]) tone({ f: 5200 * m, t, d: .09, v: .02, bus }); if (fr) { if (b % 4 === 0) kick(.5); if (b % 4 === 2) snare(.16); }
+    } else if (st === 'sea') { // 海底：缓慢起伏的长音、滴水一样的拨奏、很深的低音
+      if (b === 0) { ch.forEach((m, i) => { for (const d of [-.003, .003]) tone({ f: mtof(m) * (1 + d), t: t + i * .05, a: .7, d: 2.4, v: .03, type: 'sawtooth', lp: 900, pan: d * 160, wet: .7, bus }); }); tone({ f: mtof(root), t, a: .05, d: 2.2, v: .34, bus }); }
+      const p = [0, 2, 1, 3, 2, 3, 1, 2][b]; if (fr || [0, 3, 6].includes(b) || (late && b === 5)) { const f = mtof(ch[p] + 12 + (b === 6 ? 12 : 0)); tone({ f: f * .94, f2: f, t, a: .004, d: .55, v: .075, pan: (b % 3 - 1) * .5, wet: .7, bus }); }
+      if (b === 7 && bar % 2) tone({ f: 420, f2: 1100, t, a: .01, d: .1, v: .04, wet: .6, bus }); if (fr) { if (b % 4 === 0) kick(.55); if (b % 4 === 2) hat(.05, .06); }
+    } else if (st === 'neon') { // 霓虹：八分音符合成低音、四拍底鼓、带尾音的主旋律
+      tone({ f: mtof(root - (b % 2 ? 0 : 12) + (b === 7 ? 7 : 0)), t, a: .004, d: .16, v: .26, type: 'sawtooth', lp: fr ? 1300 : 800, bus }); if (b % 4 === 0 || (fr && b % 2 === 0)) kick(fr ? .6 : .42); if (b % 4 === 2 && (fr || late || b === 6)) snare(fr ? .24 : .15); if (b % 2) hat(.045);
+      if (b === 0 || b === 3) ch.forEach((m, i) => tone({ f: mtof(m) * (1 + (i % 2 ? .003 : -.003)), t, a: .02, d: b ? .5 : .3, v: .035, type: 'sawtooth', lp: 1900, pan: (i - 1.5) * .3, wet: .45, bus }));
+      const mel = [[0, 0, 7, 0, 3, 0, 0, 0], [0, 0, 5, 0, 3, 0, 0, 2], [0, 0, 7, 0, 10, 0, 0, 0], [0, 7, 0, 5, 0, 2, 0, 0]][bar][b]; if (mel && late) for (const d of [-.004, .004]) tone({ f: mtof(69 + mel) * (1 + d), t, a: .01, d: .5, v: .04, type: 'square', lp: 2600, wet: .5, bus });
+    } else { // 剧院：走路低音、刷子鼓、电钢
+      if (b % 2 === 0) { const nx = CH[(bar + 1) % 4][0], n = [root, root + 7, root + (bar === 2 ? 4 : 3), nx + 1][b / 2]; tone({ f: mtof(n), t, d: fr ? .2 : .42, a: .008, v: .42, type: 'triangle', lp: 700, bus }); }
+      hat(b % 2 ? .035 : .06, b % 4 === 2 ? .09 : .035); if (b === 2 || b === 6) snare(fr ? .28 : .07); if (fr && b % 4 === 0) kick(.6);
+      if (fr ? [0, 3, 6].includes(b) : (b === 0 || (b === 5 && bar % 2))) ch.forEach((n, i) => { tone({ f: mtof(n + (fr ? 12 : 0)), t: t + i * .008, d: fr ? .16 : 1.1, a: .01, v: .07, wet: .35, bus }); tone({ f: mtof(n + 12), t, d: .25, v: .02, bus }); });
+      if (!fr && Math.random() < .2) tone({ f: mtof(ch[Math.random() * 4 | 0] + 12), t, d: .5, a: .01, v: .05, type: 'triangle', wet: .35, bus });
+    }
     t += e * (b % 2 ? 1 - sw : 1 + sw);
   }
 }
 async function loop(st, fr) {
-  const k = st + (fr ? '+' : ''); if (tracks[k]) return; const n = Math.round(BARS * 4 * beatOf(fr) * RATE) * 2, b = await bounce(n / RATE + 2, () => score(st, fr)), o = buf(n, RATE, 2);
+  const k = st + (fr ? '+' : ''); if (tracks[k]) return; const n = Math.round(BARS * 4 * beatOf(fr, st) * RATE) * 2, b = await bounce(n / RATE + 2, () => score(st, fr)), o = buf(n, RATE, 2);
   for (let c = 0; c < 2; c++) { const d = o.getChannelData(c), s = b.getChannelData(c); d.set(s.subarray(0, n)); for (let i = n; i < s.length; i++) d[i - n] += s[i]; } // 尾音叠回开头，循环处听不出接缝
+  { let q = 0, p = 0; const c = [o.getChannelData(0), o.getChannelData(1)]; for (const d of c) for (let i = 0; i < n; i += 2) { q += d[i] * d[i]; const a = Math.abs(d[i]); if (a > p) p = a; } const g = Math.min((fr ? .07 : .057) / Math.sqrt(q / n || 1), 1.4 / (p || 1)); for (const d of c) for (let i = 0; i < n; i++) d[i] *= g; } // 几首曲子调到一样响
   tracks[k] = half(o, n, 2, true); startMusic();
 }
 function startMusic() {
-  if (!ctx || !prepared) return; const k = style + (free ? '+' : ''); if (!tracks[k]) { if (!jobs.some(j => j.m === k)) { jobs.unshift({ m: k, f: () => loop(style, free) }); work(); } return; } if (playing === k && loops.length) return;
+  if (!ctx || !prepared) return; const k = style + (free ? '+' : ''); if (!tracks[k]) { if (!jobs.some(j => j.m === k)) { const st = style, fr = free; jobs.unshift({ m: k, f: () => loop(st, fr) }); work(); } return; } if (playing === k && loops.length) return;
   const T = ctx.currentTime; for (const l of loops) { l.g.gain.setTargetAtTime(0, T, .12); l.s.stop(T + .8); } const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = tracks[k]; s.loop = true; g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(1, T + .25); s.connect(g).connect(music); s.start(T + .03); loops = [{ s, g, t0: T + .03 }]; playing = k;
 }
 // 滚轮转动时的琶音：每个音只放一小段录好的马林巴，跟着背景音乐的和弦走
 function schedule() {
   if (!ctx || ctx.state !== 'running') return;
   for (const n = spinNode; n && n.next < ctx.currentTime + .16;) {
-    const bar = loops[0] ? Math.floor((ctx.currentTime - loops[0].t0) / (beatOf(free) * 8)) & 3 : 0, ch = CH[bar][1], pat = [0, 2, 1, 3, 2, 4, 3, 5], i = pat[n.k % 8], f = mtof(ch[i % 4] + 12 + (i > 3 ? 12 : 0) + (free ? 5 : 0)), t = Math.max(0, n.next - ctx.currentTime), v = .5 + .5 * n.level;
+    const bar = loops[0] ? Math.floor((ctx.currentTime - loops[0].t0) / (beatOf(free) * 8)) & 3 : 0, ch = STY[style].ch[bar][1], pat = [0, 2, 1, 3, 2, 4, 3, 5], i = pat[n.k % 8], f = mtof(ch[i % 4] + 12 + (i > 3 ? 12 : 0) + (free ? 5 : 0)), t = Math.max(0, n.next - ctx.currentTime), v = .5 + .5 * n.level;
     const c = clips.get('mar|'); if (c?.length) shot(c[0], v, (n.k % 3 - 1) * .3, f / 440, t); else { if (!c) want('mar', []); tone({ f, t, d: .16, v: .13 * v, wet: .12 }); }
     n.k++; n.next += .078 / (.5 + .5 * n.level);
   }

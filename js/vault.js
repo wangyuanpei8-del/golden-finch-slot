@@ -55,5 +55,5 @@ export function buildVault(LV) {
   const proto = bake(base, true), arms = [null], spots = [null];
   LV.forEach((v, i) => { if (!v) return; const g = new THREE.Group(), arm = new THREE.Group(), o = v.o.clone(); o.visible = true; g.add(proto.clone()); arm.position.set(0, HY, 0); arm.rotation.x = -.18; arm.add(o); g.add(arm); g.position.set((i - 1) * GAP, 0, HZ); stands.add(g); arms[i] = arm; spots[i] = g; });
   root.visible = false;
-  return { root, stands, arms, spots, hub: [0, HY, HZ], GAP };
+  return { root, proto, stands, arms, spots, hub: [0, HY, HZ], GAP };
 }

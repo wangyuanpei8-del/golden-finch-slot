@@ -28,23 +28,23 @@ class Bloom {
 // 合成：滚轮的竖向运动模糊、锐化、泛光、色调映射、色散、暗角、闪白
 const finish = taps => new THREE.RawShaderMaterial({
   depthTest: false, depthWrite: false,
-  uniforms: { tDiffuse: { value: null }, tBloom: { value: null }, bloom: { value: 0 }, toneMappingExposure: { value: 1 }, time: { value: 0 }, ca: { value: 0 }, flash: { value: 0 }, vig: { value: 1 }, px: { value: new THREE.Vector2() },
+  uniforms: { tDiffuse: { value: null }, tBloom: { value: null }, bloom: { value: 0 }, toneMappingExposure: { value: 1 }, time: { value: 0 }, ca: { value: 0 }, flash: { value: 0 }, vig: { value: 1 }, cut: { value: new THREE.Vector4(0, 1, 0, 0) }, px: { value: new THREE.Vector2() },
     rect: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, len: { value: new THREE.Vector3() } },
   vertexShader: VS,
-  fragmentShader: `precision highp float;varying vec2 vUv;uniform sampler2D tDiffuse,tBloom;uniform float time,ca,flash,vig,bloom;uniform vec2 px;uniform vec4 rect[3];uniform vec3 len;
+  fragmentShader: `precision highp float;varying vec2 vUv;uniform sampler2D tDiffuse,tBloom;uniform float time,ca,flash,vig,bloom;uniform vec2 px;uniform vec4 rect[3],cut;uniform vec3 len;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
     float n(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
     vec3 tx(vec2 p){return texture2D(tDiffuse,p).rgb;}
-    void main(){vec2 d=vUv-.5;vec3 c=tx(vUv);float L=0.;vec4 r=vec4(0.);
-      for(int k=0;k<3;k++){vec4 q=rect[k];if(vUv.x>q.x&&vUv.x<q.z&&vUv.y>q.y&&vUv.y<q.w){r=q;L=k==0?len.x:k==1?len.y:len.z;}}
+    void main(){vec2 d=vUv-.5;float cs=dot(d,cut.xy)-cut.z;vec2 v=vUv+vec2(cut.y,-cut.x)*sign(cs)*cut.w;vec3 c=tx(v);float L=0.;vec4 r=vec4(0.);
+      for(int k=0;k<3;k++){vec4 q=rect[k];if(v.x>q.x&&v.x<q.z&&v.y>q.y&&v.y<q.w){r=q;L=k==0?len.x:k==1?len.y:len.z;}}
       if(L>.0005){vec3 s=vec3(0.);float j=n(gl_FragCoord.xy)-.5;
-        for(int i=0;i<${taps};i++){float y=vUv.y+((float(i)+j)/${(taps - 1).toFixed(1)}-.5)*L;s+=min(tx(vec2(vUv.x,clamp(y,r.y+.002,r.w-.002))),vec3(4.));}c=s/${taps.toFixed(1)};}
+        for(int i=0;i<${taps};i++){float y=v.y+((float(i)+j)/${(taps - 1).toFixed(1)}-.5)*L;s+=min(tx(vec2(v.x,clamp(y,r.y+.002,r.w-.002))),vec3(4.));}c=s/${taps.toFixed(1)};}
       else{ // 和上下左右比一比，把细节的反差提起来，限幅防止描白边
-        vec3 a=tx(vUv+vec2(px.x,0.)),b=tx(vUv-vec2(px.x,0.)),e=tx(vUv+vec2(0.,px.y)),f=tx(vUv-vec2(0.,px.y)),o=c;
+        vec3 a=tx(v+vec2(px.x,0.)),b=tx(v-vec2(px.x,0.)),e=tx(v+vec2(0.,px.y)),f=tx(v-vec2(0.,px.y)),o=c;
         vec3 lo=min(c,min(min(a,b),min(e,f))),hi=max(c,max(max(a,b),max(e,f)));c=clamp(c+(c*4.-a-b-e-f)*.2,lo*.86,hi*1.07);
-        if(ca>.01){vec2 k=d*dot(d,d)*ca*.05;c.r+=tx(vUv+k).r-o.r;c.b+=tx(vUv-k).b-o.b;c=max(c,0.);}}
-      c+=texture2D(tBloom,vUv).rgb*bloom;
+        if(ca>.01){vec2 k=d*dot(d,d)*ca*.05;c.r+=tx(v+k).r-o.r;c.b+=tx(v-k).b-o.b;c=max(c,0.);}}
+      c+=texture2D(tBloom,v).rgb*bloom;
       c=sRGBTransferOETF(vec4(ACESFilmicToneMapping(c),1.)).rgb;
       c=mix(c,c*c*(3.-2.*c),.24);c*=1.-vig*smoothstep(.32,.95,length(d))*.6;
       c+=(n(gl_FragCoord.xy+fract(time)*97.)-.5)*.007;c=mix(c,vec3(1.,.93,.8),flash);gl_FragColor=vec4(c,1.);}`,

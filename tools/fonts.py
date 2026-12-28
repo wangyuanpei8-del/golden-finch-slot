@@ -35,7 +35,7 @@ def take(f, chars):
     gs, cm, k = f.getGlyphSet(), f.getBestCmap(), 100 / f['head'].unitsPerEm
     for ch in chars:
         n = cm[ord(ch)]; p = Pen(gs, k); gs[n].draw(p); data[ch] = {'w': round(gs[n].width * k / 100, 3), 'p': ''.join(p.o)}
-take(TTFont(src / 'MaShanZheng-Regular.ttf'), '金雀大赢狂暴头奖免费旋转升级发威三连')
+take(TTFont(src / 'MaShanZheng-Regular.ttf'), '金雀大赢狂暴头奖免费旋转升级发威三连砸蛋落雷斩击飙龙焰老主顾次倍')
 take(instancer.instantiateVariableFont(TTFont(src / 'Outfit.ttf'), {'wght': 800}, overlap=instancer.OverlapMode.REMOVE), '0123456789,×+')
 js.write_text('// 立体字用的字形轮廓：汉字取自马善政楷书，数字取自 Outfit，BAR 和红七取自 Abril Fatface，均为 OFL 开源字体。由 tools/fonts.py 生成\nexport default {' + ',\n'.join(json.dumps(c, ensure_ascii=False) + ':' + json.dumps(v, separators=(',', ':')) for c, v in data.items()) + '};\n')
 print('glyphs', len(data), js.stat().st_size)

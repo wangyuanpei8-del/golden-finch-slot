@@ -8,7 +8,7 @@ import { hookShadow, weld } from './gpu.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // 手机走精简路线：少切面、不用清漆层，画面差别很小，但省下大半开销
-export { std, phys, mesh, group, ball, lathe, tube, ext, gemOf };
+export { std, phys, mesh, group, ball, lathe, tube, ext, gemOf, seg };
 export const TOUCH = matchMedia('(pointer:coarse)').matches;
 // 电脑也走这条路线：很多笔记本是集成显卡，清漆层要多算两遍反射，肉眼几乎看不出
 export const LITE = true;
@@ -237,15 +237,16 @@ const BUILD = {
     const b = makeBird(); b.scale.setScalar(.6); b.position.set(0, -.36, -.06); b.rotation.y = -.3;
     const p = plaque('百搭'); p.position.set(0, -.36, .34); return group(b, p);
   },
-  egg() {
+  egg(bare) {
     const g = new THREE.Group(), prof = spline([[0, -.36], [.17, -.32], [.3, -.12], [.28, .1], [.16, .34], [0, .43]], 48);
     g.add(mesh(lathe(prof, 48), MAT.gold));
     const rad = y => { let b = 0; for (let i = 1; i < prof.length; i++) if (prof[i - 1][1] <= y && prof[i][1] >= y) { const k = (y - prof[i - 1][1]) / (prof[i][1] - prof[i - 1][1]); b = prof[i - 1][0] * (1 - k) + prof[i][0] * k; } return b; };
     for (const y of [.17, -.03]) g.add(mesh(new THREE.TorusGeometry(rad(y) + .002, .014, 10, 48), MAT.ruby, [0, y, 0], [Math.PI / 2, 0, 0]));
     for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, r = rad(.07); g.add(ball(.038, MAT.ruby, [Math.sin(a) * r, .07, Math.cos(a) * r], null, 14)); }
-    const p = plaque('免费'); p.position.set(0, -.37, .3); p.scale.setScalar(.85); g.position.y = .04; g.scale.setScalar(1.06); return group(g, p);
+    g.position.y = .04; g.scale.setScalar(1.06); if (bare) return group(g); const p = plaque('免费'); p.position.set(0, -.37, .3); p.scale.setScalar(.85); return group(g, p);
   },
 };
+export const makeEgg = () => bake(BUILD.egg(true), true);
 export const symbolProto = {};
 export function buildSymbol(k) { return symbolProto[k] = bake(BUILD[k](), true); }
 
@@ -391,7 +392,7 @@ export const smallCoin = () => lathe([[0, .013], [.14, .02], [.165, 0], [.14, -.
 
 /* ---------- 场景 ---------- */
 export function buildRoom() {
-  const g = new THREE.Group(), parts = {};
+  const root = new THREE.Group(), g = new THREE.Group(), parts = { theater: g, lamps: new THREE.Group() }; root.add(g, parts.lamps);
   const cg = new THREE.PlaneGeometry(46, 22, 420, 24), p = cg.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), k = (y + 11) / 22; p.setZ(i, Math.sin(x * 2.3 + Math.sin(x * .7) * 1.4) * .5 + Math.sin(x * 5.1 + y * .12) * .16 + Math.sin(x * .45) * .5 - k * .3); }
   cg.computeVertexNormals();
@@ -408,14 +409,14 @@ export function buildRoom() {
   });
   marble.wrapS = marble.wrapT = THREE.RepeatWrapping; marble.repeat.set(4, 4);
   const fl = mesh(new THREE.PlaneGeometry(44, 44), phys({ map: marble, roughness: .22, metalness: .1, clearcoat: 1, clearcoatRoughness: .08 }), [0, -.92, 4], [-Math.PI / 2, 0, .785]); fl.receiveShadow = true; g.add(fl);
-  g.add(bake(group(mesh(new THREE.CylinderGeometry(5.6, 5.7, .5, 96), MAT.ink, [0, -.6, .2]), mesh(new THREE.TorusGeometry(5.62, .06, 12, 120), MAT.brass, [0, -.36, .2], [Math.PI / 2, 0, 0]), mesh(new THREE.TorusGeometry(5.72, .06, 12, 120), MAT.brass, [0, -.82, .2], [Math.PI / 2, 0, 0]))));
+  root.add(bake(group(mesh(new THREE.CylinderGeometry(5.6, 5.7, .5, 96), MAT.ink, [0, -.6, .2]), mesh(new THREE.TorusGeometry(5.62, .06, 12, 120), MAT.brass, [0, -.36, .2], [Math.PI / 2, 0, 0]), mesh(new THREE.TorusGeometry(5.72, .06, 12, 120), MAT.brass, [0, -.82, .2], [Math.PI / 2, 0, 0]))));
   // 落地灯
   parts.globe = std({ color: 0xffe0b0, roughness: .35, emissive: 0xffffff }); parts.halo = new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x) => { const q = x.createRadialGradient(64, 64, 6, 64, 64, 64); q.addColorStop(0, 'rgba(255,190,110,.75)'); q.addColorStop(.35, 'rgba(255,130,50,.22)'); q.addColorStop(1, 'rgba(255,90,30,0)'); x.fillStyle = q; x.fillRect(0, 0, 128, 128); }), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   for (const s of [-1, 1]) {
     const l = bake(group(mesh(lathe([[0, .3], [.2, .3], [.25, .2], [.7, .1], [.75, 0], [0, 0]], 40), MAT.brass), mesh(new THREE.CylinderGeometry(.07, .09, 6.2, 20), MAT.brass, [0, 3.2, 0]), ...[1.2, 3.2, 5.2].map(y => mesh(new THREE.TorusGeometry(.12, .05, 10, 24), MAT.gold, [0, y, 0], [Math.PI / 2, 0, 0])), mesh(lathe([[.05, 0], [.3, .1], [.42, .28], [.38, .3], [.08, .12]], 40), MAT.gold, [0, 6.2, 0])));
-    l.position.set(s * 6.1, -.92, -2); g.add(l, ball(.5, parts.globe, [s * 6.1, 6.0, -2], null, 32), ball(.24, parts.globe, [s * 6.1, 6.62, -2], null, 24)); const h = new THREE.Sprite(parts.halo); h.scale.setScalar(6); h.position.set(s * 6.1, 6.1, -1.6); g.add(h);
+    l.position.set(s * 6.1, -.92, -2); parts.lamps.add(l, ball(.5, parts.globe, [s * 6.1, 6.0, -2], null, 32), ball(.24, parts.globe, [s * 6.1, 6.62, -2], null, 24)); const h = new THREE.Sprite(parts.halo); h.scale.setScalar(6); h.position.set(s * 6.1, 6.1, -1.6); parts.lamps.add(h);
   }
-  return { root: g, parts };
+  return { root, parts };
 }
 
 /* ---------- 外观升级 ---------- */

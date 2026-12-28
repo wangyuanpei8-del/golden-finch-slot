@@ -10,19 +10,19 @@ const hub = m => ball(.2, m), rod = (r0, r1, y0, y1, m) => mesh(new THREE.Cylind
 const wrap = (y0, y1, r, n, m) => Array.from({ length: n }, (_, i) => mesh(new THREE.TorusGeometry(r, .032, 7, 18), m, [0, y0 + (y1 - y0) * i / (n - 1), 0], [PI / 2 + .22, 0, 0]));
 
 function hammer() {
-  const g = new THREE.Group(), rune = glow(0x38b4ff, 1.5);
+  const g = new THREE.Group(), rune = glow(0x38b4ff, 1.5), steps = [.2, .55, .9].map(k => { const m = glow(0x38b4ff, 1.7); m.userData.step = k; return m; }); let bar = 0; // 符文分三段，攒得越多亮得越多
   g.add(hub(dark), rod(.07, .07, 0, 1.75, dark), ...wrap(.55, 1.3, .078, 13, leather), ring(.1, .035, .45, MAT.gold), ring(.1, .035, 1.4, MAT.gold), ring(.13, .03, .24, steel));
   g.add(mesh(new RoundedBoxGeometry(.6, .56, .56, 3, .05), steel, [0, 2, 0]));
   for (const s of [-1, 1]) g.add(mesh(new RoundedBoxGeometry(.2, .68, .68, 3, .06), steel, [s * .33, 2, 0]), mesh(new RoundedBoxGeometry(.06, .5, .5, 2, .02), dark, [s * .43, 2, 0]), mesh(new RoundedBoxGeometry(.05, .72, .72, 2, .02), MAT.gold, [s * .235, 2, 0]));
   // 锤面符文
-  const z = .287; for (const [x0, y0, x1, y1] of [[0, -.2, 0, .2], [0, .2, .13, .07], [0, .02, .13, -.11], [0, .2, -.13, .07], [-.13, .07, 0, -.06]]) { const L = Math.hypot(x1 - x0, y1 - y0); for (const f of [1, -1]) g.add(mesh(new THREE.BoxGeometry(L + .03, .036, .03), rune, [(x0 + x1) / 2, 2 + (y0 + y1) / 2, f * z], [0, 0, Math.atan2(y1 - y0, x1 - x0)])); }
+  const z = .287; for (const [x0, y0, x1, y1] of [[0, -.2, 0, .2], [0, .2, .13, .07], [0, .02, .13, -.11], [0, .2, -.13, .07], [-.13, .07, 0, -.06]]) { const L = Math.hypot(x1 - x0, y1 - y0); for (const f of [1, -1]) g.add(mesh(new THREE.BoxGeometry(L + .03, .036, .03), steps[Math.min(2, bar >> 1)], [(x0 + x1) / 2, 2 + (y0 + y1) / 2, f * z], [0, 0, Math.atan2(y1 - y0, x1 - x0)])); bar++; }
   g.add(ring(.1, .022, 1.62, rune), mesh(new THREE.ConeGeometry(.1, .2, 6), MAT.gold, [0, 2.38, 0]));
-  return { g, glow: [rune], spark: [1, 2.4, 5], tip: 2 };
+  return { g, glow: [rune, ...steps], spark: [1, 2.4, 5], tip: 2 };
 }
-function sword() {
+function sword(bare) { // bare：大招里飞出来的那把，没有支点球，剑尖是尖的
   const g = new THREE.Group(), core = glow(0x30ffe0, 1.1), s = new THREE.Shape();
-  s.moveTo(-.12, 0); s.lineTo(-.085, 1.15); s.lineTo(.085, 1.15); s.lineTo(.12, 0); s.closePath();
-  g.add(hub(MAT.gold), mesh(ext(s, .03, .03, 4), chrome, [0, .14, -.02]), mesh(new THREE.BoxGeometry(.035, .95, .1), core, [0, .76, 0]));
+  if (bare) { s.moveTo(0, -.85); s.lineTo(-.1, -.45); s.lineTo(-.085, 1.15); } else { s.moveTo(-.12, 0); s.lineTo(-.085, 1.15); } s.lineTo(.085, 1.15); s.lineTo(...(bare ? [.1, -.45] : [.12, 0])); s.closePath();
+  if (!bare) g.add(hub(MAT.gold)); g.add(mesh(ext(s, .03, .03, 4), chrome, [0, .14, -.02]), mesh(new THREE.BoxGeometry(.035, .95, .1), core, [0, .76, 0]));
   const q = new THREE.Shape(); q.moveTo(-.46, .16); q.quadraticCurveTo(-.34, -.03, -.1, -.06); q.lineTo(.1, -.06); q.quadraticCurveTo(.34, -.03, .46, .16); q.quadraticCurveTo(.26, .1, .1, .12); q.lineTo(-.1, .12); q.quadraticCurveTo(-.26, .1, -.46, .16);
   g.add(mesh(ext(q, .12, .025, 12), MAT.gold, [0, 1.36, -.06])); for (const k of [-1, 1]) g.add(ball(.055, MAT.ruby, [k * .46, 1.53, 0], null, 16));
   g.add(rod(.065, .06, 1.45, 2.0, leather), ...wrap(1.52, 1.98, .068, 8, MAT.gold), mesh(new THREE.CylinderGeometry(.11, .08, .08, 20), MAT.gold, [0, 2.05, 0]));
@@ -64,6 +64,7 @@ const FEEL = [null,
   { notch: .065, follow: 26, curve: .95, drop: 140, k: 210, c: 4.2, shiver: .022 },
   { notch: .16, follow: 17, curve: 1.2, drop: 110, k: 110, c: 11, shiver: .005 },
 ];
+export const makeBlade = () => { const o = bake(sword(true).g, true); return o; };
 export function buildLevers(classic) {
   const out = [null, { o: classic, glow: [], spark: [4, 2, .7], tip: 2.05, feel: FEEL[1] }];
   for (const f of [hammer, sword, skull, dragon]) { const r = f(); out.push({ ...r, o: bake(r.g, true), feel: FEEL[out.length] }); }

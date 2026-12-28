@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import * as M from './math.js';
-import { sfx, unlock, prepare, warmLever, audioStats, setSound, setMusic, setFree, setTense, suspend, audioInfo, setVoice } from './audio.js';
+import { sfx, unlock, prepare, warmLever, audioStats, setSound, setMusic, setFree, setTense, setStyle, suspend, audioInfo, setVoice } from './audio.js';
 import { makeSparks, makeShock, makeTrail, makeBolt, makePillars, makeSlash, makeFoil } from './fx.js';
 import { buildVault } from './vault.js';
-import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE, TOUCH, phys, smallCoin } from './models.js';
+import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE, TOUCH, phys, smallCoin, makeEgg } from './models.js';
 import * as Save from './save.js';
-import { buildLevers } from './levers.js';
+import { buildLevers, makeBlade } from './levers.js';
+import { buildScenes, MOODS } from './scenes.js';
+import { makeCurtain, buildNest } from './show.js';
 import { shadowSize } from './gpu.js';
 import { buildPost, buildEnv } from './post.js';
 
@@ -34,16 +36,16 @@ scene.environment = buildEnv(renderer); scene.environmentIntensity = .72;
 await progress(25);
 const names = Object.keys(M.SYM);
 for (const [i, n] of names.entries()) { buildSymbol(n); if (i % 3 === 2) await progress(25 + i * 3); }
-const thumbC = {}, leverPic = [], skillPic = {}; thumbs(); skillThumbs();
+const thumbC = {}, leverPic = [], skillPic = {}, dexPic = {}; thumbs(); skillThumbs();
 await progress(58);
 const { root: machine, parts: P } = buildMachine();
 // 会跟着手机转的部分：机台、金币、火花都挂在 rig 上，灯光和房间不动，高光才会在黄铜上流动
 const rig = new THREE.Group(); scene.add(rig); rig.add(machine);
 const UP = buildUpgrades(P, machine); let lookN = S.look, look = UP.show(lookN);
 const LV = buildLevers(P.arm.children[0]); LV.forEach((v, i) => { if (v) { if (i > 1) { P.arm.add(v.o); v.o.scale.setScalar(1.2); v.tip *= 1.2; } v.o.visible = i === S.lever; } });
-leverThumbs(); const VT = buildVault(LV); scene.add(VT.root); rig.add(VT.stands); // 金库不跟着机台转
+leverThumbs(); const VT = buildVault(LV); scene.add(VT.root); rig.add(VT.stands); const NS = buildNest(VT, LV[2].o); rig.add(NS.root); // 金库不跟着机台转
 await progress(75);
-const { root: room, parts: RM } = buildRoom(); scene.add(room);
+const { root: room, parts: RM } = buildRoom(), SC = buildScenes(); room.add(SC.root); scene.add(room);
 await progress(85);
 
 const key = new THREE.SpotLight(0xffe2bd, 1200, 40, .42, .6, 2); key.position.set(-5, 14, 13); key.target.position.set(0, 3.2, 0);
@@ -186,7 +188,7 @@ function updateCoins(dt) {
     if (!c.in && c.p.y < 1 && Math.abs(c.p.x) < 3 && c.p.z < F + 1.95 && c.p.z > F) { c.p.z += h * 3; }
     const cell = cellOf(c.p.x, c.p.z), rad = Math.hypot(c.p.x, c.p.z - .2), ground = c.in ? .2 + Math.min(pile[cell], .7) : rad < 5.55 ? -.33 : -.9;
     if (c.p.y < ground) {
-      c.p.y = ground; const e = -c.v.y; if (e > .9) sfx.coin(e / 6, clamp(c.p.x / 4, -1, 1));
+      c.p.y = ground; const e = -c.v.y; if (e > .9) { sfx.coin(e / 6, clamp(c.p.x / 4, -1, 1)); if (c.in) { FX.squashV -= Math.min(.09, e * .014); FX.kickV += c.p.x * .012; } }
       c.v.y = e * .42; if (e < 1.1 && c.in && c.rest < 9) { // 堆高了就往低处滚
         const cx = cell % GX, cz = Math.floor(cell / GX); let bx = 0, bz = 0, lo = pile[cell] - .06; for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cx + ax, z = cz + az; if (x < 0 || z < 0 || x >= GX || z >= GZ) continue; const h2 = pile[x + z * GX] + Math.random() * .01; if (h2 < lo) { lo = h2; bx = ax; bz = az; } }
         if (bx || bz) { c.rest++; c.v.set(bx * 1.5 + rnd(-.3, .3), 1.2, bz * 1.5 + rnd(-.3, .3)); m4.compose(c.p, qt.setFromEuler(c.e), one); coinMesh.setMatrixAt(i, m4); return; }
@@ -274,7 +276,7 @@ function updateBird(dt) {
   BU.head.rotation.set(b.lookY, b.look + tr, b.look * .25 + Math.sin(T * 1.3) * .04); BU.head.position.y = 1.0 - b.sad * .1;
   BU.wings.forEach((w, i) => { const s = i ? 1 : -1; w.rotation.z = s * (.1 + b.flap * 1.25 + f * .7 + (b.tense ? .12 : 0)); });
   BU.tail.rotation.x = Math.sin(T * 3) * .06 + b.flap * .3 * Math.sin(T * 20);
-  const sq = br - clamp(b.hopV * .015, -.06, .08) * (b.hop > 0 ? 1 : 0); BU.body.scale.set(1 - sq * .6 + b.sad * .03, 1 + sq - b.sad * .05, 1); BU.body.position.x = tr; B.position.set(b.fx, 7.39 + b.hop + b.fy, F - .9 + b.fz); B.rotation.y = b.look * .3 - VIEW.yaw * .45 + b.yaw; B.rotation.x = rest.x; B.rotation.z = rest.z - VIEW.roll * .9 - clamp(VIEW.vy * .09, -.3, .3); if (Math.abs(VIEW.vy) > 2.6) b.flap = Math.max(b.flap, .55); // 站不稳就往回找平衡
+  const sq = br - clamp(b.hopV * .015, -.06, .08) * (b.hop > 0 ? 1 : 0); BU.body.scale.set(1 - sq * .6 + b.sad * .03, 1 + sq - b.sad * .05, 1); BU.body.position.x = tr; B.position.set(b.fx, 7.39 + b.hop + b.fy, F - .9 + b.fz); B.rotation.y = b.look * .3 - VIEW.yaw * .45 + b.yaw; B.rotation.x = rest.x + (b.nod || 0); B.rotation.z = rest.z - VIEW.roll * .9 - clamp(VIEW.vy * .09, -.3, .3); if (Math.abs(VIEW.vy) > 2.6) b.flap = Math.max(b.flap, .55); // 站不稳就往回找平衡
 }
 const cheer = k => { bird.flap = Math.max(bird.flap, k); bird.hopV = 2 + k * 2.6; sfx.chirp(1 + Math.round(k * 3)); };
 
@@ -291,7 +293,7 @@ function placeBubble(dt) {
 }
 // 摇杆旁的小牌子：本事攒到第几次了
 function placeCharge() {
-  const e = $('charge'), on = !VA.on && !inFree; if (e.hidden === on) e.hidden = !on; if (!on) return; const n = S.lever, c = chV[n], k = n * 100 + c; if (e.k !== k) { e.k = k; const all = M.CHARGE[n]; e.innerHTML = `${M.LEVERS[n - 1].perk}<b class="num">${c}/${all}</b>`; e.style.setProperty('--p', c / (all - 1) * 100 + '%'); e.dataset.full = c >= all - 1; placeCharge.w = 0; }
+  const e = $('charge'), on = !VA.on && !inFree && !EG.on; if (e.hidden === on) e.hidden = !on; if (!on) return; const n = S.lever, c = chV[n], k = n * 100 + c; if (e.k !== k) { e.k = k; const all = M.CHARGE[n]; e.innerHTML = `${M.LEVERS[n - 1].perk}<b class="num">${c}/${all}</b>`; e.style.setProperty('--p', c / (all - 1) * 100 + '%'); e.dataset.full = c >= all - 1; placeCharge.w = 0; }
   if (!placeCharge.w) placeCharge.w = e.offsetWidth; v3.set(home[0], home[1] - .4 * armK - .02, home[2]).applyMatrix4(machine.matrixWorld).project(camera); const x = clamp((v3.x * .5 + .5) * box.width, 10 + placeCharge.w / 2, box.width - 10 - placeCharge.w / 2), y = (.5 - v3.y * .5) * box.height; e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translateX(-50%)`;
 }
 const one1 = a => a[Math.random() * a.length | 0], birdAt = () => [b0(), 8.4 + bird.fy, F - .5 + bird.fz], b0 = () => bird.fx;
@@ -312,7 +314,7 @@ let arm = P.arm; const L = { a: 0, v: 0, drag: false, fired: false, notch: 0, au
 const buzz = p => { try { navigator.vibrate?.(p); } catch { /* 不支持就算了 */ } };
 const shock = makeShock(), trail = makeTrail(), bolt = makeBolt(); const fxG = new THREE.Group(); fxG.add(shock.o, trail.o, bolt.o); machine.add(fxG); trail.o.position.set(...HUB);
 const hue = (V, k = 1) => { const m = Math.max(...V.spark); return V.spark.map(v => v / m * k); }; // 每款摇杆自己的光色
-const VA = { on: false, tab: 'levers', lever: S.lever, skin: S.look, x: 0, dx: 0, dolly: 0 }, LN = () => VA.on && VA.tab === 'levers' ? VA.lever : S.lever; // 现在手里握着哪根
+const VA = { on: false, tab: 'levers', lever: S.lever, skin: S.look, scene: S.scene, x: 0, dx: 0, dolly: 0 }, LN = () => VA.on && VA.tab === 'levers' ? VA.lever : S.lever; // 现在手里握着哪根
 const tip = () => { const t = reach(), a = arm.rotation.x; return [HUB[0] - Math.sin(arm.rotation.z) * t, HUB[1] + Math.cos(a) * t, HUB[2] + Math.sin(a) * t]; };
 // 摇杆装在哪：竖屏装正面右柱，横屏装侧面
 let home = [3.37, 3, .5], armK = 1;
@@ -347,7 +349,8 @@ function updateLever(dt) {
   } else { L.sv = 0; const h = dt / 4; for (let i = 0; i < 4; i++) { L.v += (-LV[LN()].feel.k * L.a - LV[LN()].feel.c * L.v) * h; L.a += L.v * h; if (L.a < 0 && L.v < 0) { if (L.v < -3) { sfx.leverBack(); hit(.1); FX.kickV -= .5; } L.a = 0; L.v *= -.3; } } } // 弹回去会磕一下
   if (L.idle > 7 && !L.drag && !busy && !VA.on) { L.idle = 0; L.v = 2.1; L.glow = .8; } L.idle = L.drag || busy ? 0 : L.idle + dt; // 闲久了自己点点头，提醒可以拉
   const n = Math.floor(L.a / LV[LN()].feel.notch); if (n > L.notch && L.a > was) { const k = L.a / AMAX; sfx.ratchet(k, LN()); buzz(LN() === 2 ? 16 : 8); if (n % 2) burst(HUB[0], HUB[1] + .1, HUB[2] + .45, 2, 1.8 + k * 2, LV[LN()].spark, .3); } L.notch = Math.max(0, n);
-  for (const m of LV[LN()].glow) m.emissiveIntensity = m.userData.base * (1 + L.a * 1.1 + L.glow * 1.8);
+  const cf = Math.max(L.a / AMAX, L.glow, VA.on ? 0 : chV[LN()] / (M.CHARGE[LN()] - 1)); for (const m of LV[LN()].glow) m.emissiveIntensity = m.userData.base * (1 + L.a * 1.1 + L.glow * 1.8) * (m.userData.step > cf ? .12 : 1); // 战锤的符文随蓄力一段段亮起来
+  if (LN() === 5 && !L.drag && T > (L.puff || 0)) { L.puff = T + 2.6; const [x, y, z] = tip(); for (let i = 0; i < 5; i++) wait(i * .07).then(() => { if (LN() === 5) burst(x - .16, y - .02, z + .55, 1, .5, [.34, .24, .2], 1.5, { g: -.9, size: 4.5 }); }); } // 龙鼻子冒烟
   const sh = LV[LN()].feel.shiver * (L.drag ? clamp(L.a * 3) : 0); arm.rotation.x = -.18 + L.a + Math.sin(real * 95) * sh; arm.rotation.z = Math.sin(real * 71) * sh + (arm === P.arm ? lean * L.a / AMAX : 0) + (VA.on ? 0 : clamp(VIEW.vy * .035, -.22, .22));
   // 光轨的尾巴慢半拍跟上，甩得越快拖得越长
   L.tail = damp(L.tail, arm.rotation.x, 11, dt); { const w = Math.abs(arm.rotation.x - L.tail), V = LV[LN()], u = trail.u; trail.o.visible = w > .02; u.a0.value = L.tail; u.a1.value = arm.rotation.x; u.len.value = reach(); u.k.value = clamp(w * 1.5) * (L.snap || L.drag || L.auto ? 1 : .45); u.c.value.setRGB(...hue(V, 2.6)); }
@@ -364,13 +367,13 @@ const ui = () => {
 };
 const uiPower = () => { const n = M.skill(S.lv, 'power'), b = $('power'), full = n && S.energy >= n; b.hidden = !n || !(full || S.armed); if (!n) return; b.style.setProperty('--e', Math.min(1, S.energy / n) * 100 + '%'); b.dataset.on = S.armed ? 'armed' : full ? 'full' : ''; b.querySelector('small').textContent = S.armed ? '下把发动' : full ? '可发动' : `${S.energy}/${n}`; };
 const say = t => $('say').textContent = t; let hintT; const hint = (t, keep, ms = 3200) => { const h = $('hint'); h.firstElementChild.textContent = t; h.style.opacity = 1; clearTimeout(hintT); if (!keep) hintT = setTimeout(() => h.style.opacity = 0, ms); };
-let heatV = 0, held = 0, rush = false, chV = [...S.ch]; const avail = () => S.credit - held; // held：这把赢了但还没演到的钱，先不显示也不能花
+let heatV = 0, held = 0, later = 0, rush = false, chV = [...S.ch]; const avail = () => S.credit - held; // held：这把赢了但还没演到的钱，先不显示也不能花；later 是其中排在最后才给的（金雀给的、金蛋里的）
 const setHeat = h => { heatV = h; for (const k in P.multi) P.multi[k].visible = +k === M.HEAT[h]; };
 let inFree = S.free > 0;
 
 /* ---------- 一局流程 ---------- */
 // 只有拉摇杆能开转。点滚轮、红按钮、空格只管拍停和跳过演出
-function press() { if (phase === 'spin') { slamReq = true; return; } if (busy) { skip = rush = true; return; } hint('往下拉右边的摇杆开转'); if (!L.drag) { L.v = 2.4; L.glow = 1; } }
+function press() { if (EG.on) { if (EG.on === 1 && EG.pick < 0) EG.pick = Math.random() * 3 | 0; else skip = true; return; } if (phase === 'spin') { slamReq = true; return; } if (busy) { skip = rush = true; return; } hint('往下拉右边的摇杆开转'); if (!L.drag) { L.v = 2.4; L.glow = 1; } }
 // 筹码不够押注就立刻补，一次 1 万，补到够为止
 const GIFT = 10000;
 function topUp() {
@@ -380,7 +383,7 @@ function topUp() {
 async function play() {
   if (busy) return; topUp(); busy = true; $('hint').style.opacity = 0; if (!S.pulled) { S.pulled = true; }
   try { let again; do { again = await round(); if (inFree || again) await wait(S.turbo ? .12 : .35); } while (inFree); }
-  finally { busy = rush = false; held = 0; shownTo = S.credit; chV = [...S.ch]; phase = 'idle'; ui(); topUp(); }
+  finally { busy = rush = false; held = later = 0; shownTo = S.credit; chV = [...S.ch]; phase = 'idle'; ui(); topUp(); }
 }
 // 宝藏库里的试拉：照样转、照样响，不花筹码也不给奖
 async function trial() {
@@ -397,8 +400,8 @@ async function round() {
   reels.forEach(q => q.slots.forEach(s => s.popTo = 0)); beams.forEach(b => b.visible = false);
   if (!free) S.credit -= B0; const f0 = force || {}; force = null;
   // 结果在这里一次算完并存好，后面全是演出。中途刷新、改设置都不会影响这一把
-  const out = M.settle(S, B0, { stops: f0.stops, sure: f0.sure, full: !!(f0.zap || f0.sure?.perk || f0.sure?.slash) }), { ev, armed, heat0, heat, rev, fire, prize, jp, more, refund } = out;
-  const creditBefore = S.credit; held = prize + refund; S.credit += held; save(); wildReel = armed;
+  const out = M.settle(S, B0, { stops: f0.stops, sure: f0.sure, full: !!(f0.zap || f0.sure?.perk || f0.sure?.slash) }), { ev, armed, heat0, heat, rev, fire, prize, jp, more, refund, bonus, gift } = out;
+  const creditBefore = S.credit; held = prize + refund + bonus; later = bonus; S.credit += held; save(); wildReel = armed;
   shownTo = creditBefore; ui();
   if (out.pity) hint('保底到了，这把必中'); if (armed) { hint('金雀发威，中间整轮变百搭'); cheer(1); hit(.4, .05); sfx.fanfare(0); }
   // 起转：先往回一顿再甩出去
@@ -419,21 +422,23 @@ async function round() {
     land(q, out.stops[2], 4); await until(() => q.mode === 'settle' || q.mode === 'idle'); sfx.spinStop(); phase = 'show'; await wait(.12);
   }
   if (out.slash) { // 斩击：差的那一格被一剑带到位
-    const q = reels[2]; hint('斩击！一剑斩到位'); sfx.slash(); slash.o.visible = true; slash.o.position.set(pitch * .6, yc, F + .55); slash.o.rotation.z = -.5 * out.slash; tween(.45, k => slash.u.k.value = k).then(() => slash.o.visible = false); hit(.35, .05); await wait(.09);
+    const q = reels[2]; hint('斩击！一剑斩到位'); await ult(3); slash.o.visible = true; slash.o.position.set(pitch * .6, yc, F + .55); slash.o.rotation.z = -.5 * out.slash; tween(.45, k => slash.u.k.value = k).then(() => slash.o.visible = false); hit(.35, .05); await wait(.09);
     q.target += out.slash; q.x = -out.slash; q.vx = 0; q.mode = 'settle'; q.jolt = 1; burst(pitch, yc, F + .5, 40, 8, [.5, 1.8, 1.5], .7); sfx.stop(2, true); await wait(.3);
   }
   if (out.zap) { // 落雷
-    const [r, row] = out.zap, x = (r - 1) * pitch, y = yc + (1 - row) * .97; hint('落雷！劈出一格百搭'); L.glow = 1; await wait(.12); bolt.o.visible = true; bolt.strike(x, y, F + .5); bolt.u.grow.value = 1; sfx.thunder(); hit(.55, .05); wave(shock, [x, y, F + .5], LV[2], 1.5, .45); burst(x, y, F + .5, 50, 9, [.6, 1.2, 2.2], .8); FX.pulse = 1;
+    const [r, row] = out.zap, x = (r - 1) * pitch, y = yc + (1 - row) * .97; hint('落雷！劈出一格百搭'); await ult(2, [x, y]); bolt.o.visible = true; bolt.strike(x, y, F + .5); bolt.u.grow.value = 1; sfx.thunder(); hit(.55, .05); wave(shock, [x, y, F + .5], LV[2], 1.5, .45); burst(x, y, F + .5, 50, 9, [.6, 1.2, 2.2], .8); FX.pulse = 1;
     ovr[r].set(reels[r].target + 1 - row, 'bird'); const s = slotAt(r, row); s.popTo = .8; tween(.5, k => bolt.u.k.value = Math.exp(-k * 5) * (k > .3 && k < .4 ? 1.6 : 1)).then(() => bolt.o.visible = false); await wait(.4); s.popTo = 0;
   }
   if (out.feather) await throwFeather(...out.feather);
+  if (out.prank && !out.prank.tip) await prankMove(out.prank);
   if (sus && !ev.pay && !ev.free) { sfx.near(); bird.sad = 1; }
   if (!ev.free) reels.forEach(q => q.slots.forEach(s => s.popTo = 0));
   if (!ev.pay) { if (heat < heat0) { sfx.cool(); setHeat(heat); if (!sus) { bird.sad = .6; sfx.sad(); } } if (!ev.free) say('未中奖'); }
-  if (refund) { held = 0; hint(`老主顾：押注 ${fmt(B0)} 退给你`); pay(8, .3); for (let i = 0; i < 4; i++) sfx.coin(1, 0); shownTo = S.credit; }
+  if (refund) { hint(`老主顾：押注 ${fmt(B0)} 退给你`); await ult(1); held = later; pay(8, .3); for (let i = 0; i < 4; i++) sfx.coin(1, 0); shownTo = S.credit - held; await waitOr(.3); }
   if (ev.pay) await celebrate(ev, prize, jp, heat, B0, rev, fire);
-  if (ev.free) await freeIn(ev, free, more);
-  chV = [...S.ch]; if (out.last) await freeOut(out.won);
+  if (out.tip) await prankGift(out.prank, B0);
+  if (ev.free) await freeIn(ev, free, more, gift, bonus);
+  chV = [...S.ch]; if (out.last) await freeOut(out.won); if (out.fresh.length) found(out.fresh);
   return ev.pay > 0 || ev.free;
 }
 const until = f => new Promise(r => waits.add({ f, r }));
@@ -466,7 +471,82 @@ async function anticipate(q, sus) {
 }
 const slash = makeSlash(), pillars = makePillars([-pitch, 0, pitch], F + .42, yc + 1.6, 9.5); slash.o.visible = false; machine.add(slash.o, pillars.o);
 const GLOW = { bird: [2, 1.4, .4], seven: [2.1, .35, .3], gem: [.4, 1.1, 2.2], bell: [2, 1.2, .3], bar: [1.9, 1, .4], melon: [1.6, .5, .4], grape: [1.2, .4, 2], lemon: [2, 1.6, .3], cherry: [2.1, .3, .3] };
+// 拍在机台前面的立体字，一次只留一个
+let onText = null; function popText(o, d) {
+  if (onText && onText !== o) onText.visible = false; onText = o; o.visible = true; const id = o.id2 = (o.id2 || 0) + 1;
+  return tween(d, k => { if (o.id2 !== id || onText !== o) return; const a = Math.min(1, k / .13), z = Math.max(0, (k - .8) / .2), e = a < 1 ? 2.6 - 1.6 * a * a : 1 + Math.exp(-(k - .13) * 14) * Math.sin((k - .13) * 48) * .22; o.scale.setScalar(Math.max(.001, e * (1 - z * z)) * camBase.k); o.position.set(0, 5.35 + z * .6, F + 1.25); o.rotation.set(-.08, Math.sin(k * 9) * .16, (1 - a) * -.3); }).then(() => { if (o.id2 === id) o.visible = false; });
+}
 const tri = text3d('三连', 1.05, { front: MAT.shout, back: MAT.wine, depth: .2, outline: .06, gap: .08 }); tri.visible = false; machine.add(tri);
+/* ---------- 摇杆大招：摇杆本尊飞进画面，配一块全屏光幕。返回时正好是打中的那一下 ---------- */
+const CT = makeCurtain(); scene.add(CT.o); const UG = LV.map((v, i) => { if (!v) return null; const g = new THREE.Group(), o = i === 3 ? makeBlade() : v.o.clone(); o.visible = true; o.position.y = -(i === 3 ? .8 : v.tip); g.add(o); g.visible = false; machine.add(g); return g; });
+const NAME = M.LEVERS.map(q => { const t = text3d(q.perk, q.perk.length > 2 ? .98 : 1.3, { front: MAT.shout, back: MAT.wine, depth: .2, outline: .06, gap: .08 }); t.visible = false; machine.add(t); return t; });
+async function ult(n, at = [0, yc]) {
+  const g = UG[n], u = CT.u, tb = S.turbo ? .65 : 1, id = ult.id = (ult.id || 0) + 1, z = F + 1.9, c = hue(LV[n], 1.7), fly = (d, f) => tween(d * tb, f); u.m.value = n; u.s.value = Math.random() * 9; CT.o.visible = calm === 1 && !eco && tier < TIERS().length - 1; // 最低画质和省电模式只留摇杆本尊，不铺光幕 g.visible = true; L.glow = 1;
+  tween((n === 5 ? 1.25 : n === 1 ? 1.3 : 1.05) * tb, k => { if (ult.id !== id) return; u.k.value = k; u.t.value = T; u.a.value = camera.aspect; }).then(() => { if (ult.id === id) CT.o.visible = false; });
+  const leave = f => fly(.32, k => { f?.(k); g.scale.setScalar(Math.max(.001, (1 - k * k) * 1.5)); }).then(() => g.visible = false); g.rotation.set(0, 0, 0); g.scale.setScalar(1.5);
+  if (n === 1) { // 红球从天上弹下来
+    sfx.leverHit(1); await fly(.36, k => { g.position.set(0, 9 - (9 - yc) * k * k, z); g.rotation.z = (1 - k) * 1.2; }); hit(.4, .05); sfx.boom(.5); burst(0, yc, z, 40, 8, c, .8); leave(k => { g.position.y = yc + Math.sin(k * 2.4) * 1.6; g.rotation.z = -k * 2; });
+  } else if (n === 2) { // 战锤打着转砸向那一格
+    sfx.whoosh(); sfx.riser(.5); const [x, y] = at; await fly(.55, k => { const e = k * k * k; g.position.set(x + (1 - e) * 1.4, y + (1 - e) * 5.2 + .2, z + (1 - e) * 1.2); g.rotation.z = (1 - e) * -7.4 + .35; g.scale.setScalar(1.1 + e * .7); }); sfx.leverHit(2); hit(.5, .06); burst(x, y, z, 44, 11, c, .8); leave(k => { g.position.y = y + .2 + k * 2.4; g.rotation.z = .35 - k * 1.5; });
+  } else if (n === 3) { // 剑斜着划过屏幕，画面错开一道口子再合上
+    sfx.slash(); g.rotation.z = Math.PI * 2 / 3; const cut = post.fin.cut.value, A = camera.aspect, l = Math.hypot(.5 * A, .866); await fly(.2, k => { const e = 1 - (1 - k) ** 2; g.position.set(-3.4 + 6.8 * e, yc - 2 + 4 * e, z); g.scale.setScalar(1.7); }); FX.flash = .35 * calm; hit(.3, .07); for (let i = -3; i < 4; i++) burst(i * .8, yc + i * .46, z, 7, 5, c, .6);
+    tween(.55 * tb, k => cut.set(-.5 * A / l, .866 / l, 0, .034 * calm * (k < .08 ? k / .08 : Math.exp(-(k - .08) * 5) * (1 - k)))).then(() => cut.w = 0); g.visible = false;
+  } else if (n === 4) { // 骷髅怼到脸上，轰一脚油门
+    sfx.leverHit(4); await fly(.5, k => { const e = k * k; g.position.set(Math.sin(real * 80) * .05 * k, yc + .5 + Math.cos(real * 67) * .04 * k, z - 1 + e * 1.6); g.rotation.set(.1 - k * .2, .28 + Math.sin(k * 5) * .15, Math.sin(k * 30) * .05); g.scale.setScalar(.7 + e * 1.7); }); hit(.55, .05); FX.ca = .8 * calm; burst(0, yc + .4, z + .6, 60, 13, c, .7, { size: 1.3 }); leave();
+  } else { // 赤金龙从左到右掠过滚轮，边飞边喷火
+    sfx.flame(); sfx.leverHit(5); let m = 0; await fly(.85, k => { const x = -4.6 + 9.2 * k, y = yc + .3 + Math.sin(k * 7) * .5; g.position.set(x, y, z - .3); g.rotation.set(0, 1.75, -.35 + Math.cos(k * 7) * .25); g.scale.setScalar(1.75); if (k * 26 > m) { m++; burst(x + .8, y - .1, z, LITE ? 5 : 8, 5, [1.9, .5 + Math.random() * .6, .1], .7, { g: -3.5, size: 2.1, up: 1 }); } }); hit(.45, .04); g.visible = false;
+  }
+  popText(NAME[n - 1], S.turbo ? .7 : 1);
+}
+
+/* ---------- 金雀捣乱 ---------- */
+const goldEgg = makeEgg(); goldEgg.visible = false; machine.add(goldEgg);
+const flyTo = (x, y, z, d, yaw = 0, arc = .7) => { const b = bird, f = [b.fx, b.fy, b.fz, b.yaw]; sfx.whoosh(); return tween(S.turbo ? d * .6 : d, k => { const e = k * k * (3 - 2 * k), h = Math.sin(k * Math.PI) * arc; b.flap = 1; b.hop = b.hopV = 0; b.fx = f[0] + (x - f[0]) * e; b.fy = f[1] + (y - f[1]) * e + h; b.fz = f[2] + (z - f[2]) * e + h * .5; b.yaw = f[3] + (yaw - f[3]) * e; }); };
+async function prankMove({ k, r, d, row, sym }) { // 啄一口、叼一排：在算奖之前改动滚轮
+  const b = bird, out = 1.75; await until(() => !b.act); b.act = 1;
+  try {
+    if (k === 'peck') {
+      hint('金雀捣乱！看它要干嘛'); sfx.chirp(2); await flyTo((r - 1) * pitch, yc - 6.55, out + .1, .55, r === 2 ? -2.2 : 2.2); // 转身对着滚轮
+      const q = reels[r];
+      for (let i = 0; i < 2; i++) { await tween(S.turbo ? .09 : .14, k => b.nod = Math.sin(k * Math.PI) * .95); sfx.peck(); q.jolt = .6; hit(.14); burst((r - 1) * pitch, yc + .7, F + .7, 8, 4, [2, 1.3, .5], .4); }
+      q.target += d; q.x = -d; q.vx = 0; q.mode = 'settle'; q.jolt = 1; sfx.stop(r, true); hit(.3, .04); FX.squashV -= 1.2; hint(`啄了一口，第${'一二三'[r]}轮动了一格`);
+    } else {
+      hint('金雀捣乱！叼来一整排'); sfx.chirp(3); const y = yc + (1 - row) * .97 - 8.15; await flyTo(-2.5, y, out, .5, 1.2); let n = 0;
+      await tween(S.turbo ? .4 : .62, k => { b.flap = 1; b.hop = b.hopV = 0; b.fx = -2.5 + 5 * k; b.fy = y + Math.sin(k * 14) * .08; while (n < 3 && b.fx > (n - 1) * pitch) { ovr[n].set(reels[n].target + 1 - row, sym); slotAt(n, row).popTo = .8; reels[n].jolt = .7; sfx.egg(n); burst((n - 1) * pitch, yc + (1 - row) * .97, F + .6, 26, 5, GLOW[sym], .7); n++; } }); hit(.2);
+    }
+    await Promise.all([flyTo(0, 0, 0, .5), wait(.2)]);
+  } finally { Object.assign(b, { act: 0, fx: 0, fy: 0, fz: 0, yaw: 0, nod: 0, hopV: 2.4 }); reels.forEach(q => q.slots.forEach(s => s.popTo = 0)); }
+}
+async function prankGift({ k, tip }, B0) { // 下金蛋、金币雨：算完奖再给
+  const b = bird, v = Math.round(tip * B0); await until(() => !b.act); b.act = 1;
+  try {
+    if (k === 'egg') {
+      hint('金雀捣乱！它好像要下蛋'); talk('嘿……咻！', 1300); for (let i = 0; i < 2; i++) { b.hopV = 3.4; b.flap = .6; sfx.huff(); await wait(S.turbo ? .16 : .3); } sfx.egg(1); goldEgg.visible = true; goldEgg.scale.setScalar(1.7); let y0 = 7.2; const y1 = yc + .1;
+      await tween(.42, k => { goldEgg.position.set(0, y0 + (y1 - y0) * k * k, F + 1.1); goldEgg.rotation.set(0, k * 3, k * .5); }); sfx.boom(.5); hit(.35, .04); await tween(.26, k => { goldEgg.position.y = y1 + Math.sin(k * Math.PI) * .35; goldEgg.rotation.z = .5 - k * .5; }); await tween(S.turbo ? .12 : .3, k => goldEgg.rotation.z = Math.sin(k * 40) * .1); sfx.crack(); goldEgg.visible = false; hit(.4, .05); FX.flash = .2 * calm; burst(0, y1, F + 1.2, LITE ? 50 : 80, 9, [2, 1.3, .4], .9, { size: 1.3 }); foil.pop(26, 0, y1, F + 1.2, 8);
+    } else {
+      hint('金雀捣乱！撒钱啦'); talk('接住！', 1300); let m = 0; pay(0, 1.1, LITE ? 60 : 90); await tween(S.turbo ? .8 : 1.35, k => { const a = k * Math.PI * 2, e = Math.sin(k * Math.PI); b.flap = 1; b.hop = b.hopV = 0; b.fx = Math.sin(a) * 2.1 * e; b.fz = (1 - Math.cos(a)) * .9 * e; b.fy = e * .9; b.yaw = Math.cos(a) * 1.1 * e; if (k * 16 > m) { m++; const [x, y, z] = birdAt(); burst(x, y - .5, z, 3, 2, [1.9, 1.3, .4], .8, { g: 5 }); sfx.coin(.8, clamp(x / 4, -1, 1)); } });
+    }
+    sfx.tada(); cheer(1); hint(`${k === 'egg' ? '金蛋里有' : '金币雨撒了'} ${fmt(v)} 筹码`); pay(Math.min(40, 10 + tip * 3), .6); await bonusIn(v, S.turbo ? .3 : .6); await waitSkip(S.turbo ? .1 : .3);
+  } finally { Object.assign(b, { act: 0, fx: 0, fy: 0, fz: 0, yaw: 0 }); goldEgg.visible = false; }
+}
+
+/* ---------- 砸金蛋 ---------- */
+const EG = { on: 0, pick: -1 };
+function nestScene(on) {
+  EG.on = on ? 1 : 0; machine.visible = coinMesh.visible = room.visible = !on; cones.forEach(c => c.visible = !on && sceneN === 1); dust.visible = !on && sceneN === 1; VT.root.visible = NS.root.visible = on; NS.reset(); FX.zoomV = 0;
+  $('nest').hidden = !on; $('hud').hidden = on; $('hint').style.opacity = 0; $('bubble').hidden = true; VIEW.dy = VIEW.dp = VIEW.yaw = VIEW.ry = 0; resize(); key.shadow.needsUpdate = true;
+}
+const eggAt = i => { v3.set(NS.eggs[i].x, 2.1, NS.eggs[i].z).applyMatrix4(rig.matrixWorld).project(camera); return [(v3.x * .5 + .5) * box.width, (.5 - v3.y * .5) * box.height]; };
+const eggTap = (x, y) => { if (EG.on !== 1 || EG.pick >= 0) return; let b = -1, d = Math.max(90, box.width * .2); for (let i = 0; i < 3; i++) { const p = eggAt(i), q = Math.hypot((p[0] - x) * 1.4, p[1] - y); if (q < d) { d = q; b = i; } } if (b >= 0) { EG.pick = b; sfx.click(); buzz(12); } };
+async function smash(gift, cash) {
+  EG.pick = -1; sfx.door(); await veil(() => nestScene(true)); rush = false; say('点一颗金蛋砸开'); const t0 = T, auto = S.turbo ? 4 : 8, m = NS.mallet; await until(() => EG.pick >= 0 || T - t0 > auto); const i = EG.pick >= 0 ? EG.pick : Math.random() * 3 | 0, q = NS.eggs[i], s = i === 2 ? -1 : 1; EG.on = 2; $('nest').hidden = true;
+  m.visible = true; m.position.set(q.x + s * 2.3, 2.35, q.z + .5); sfx.whoosh(); await tween(S.turbo ? .3 : .46, k => { const a = k < .5 ? -.2 - .6 * Math.sin(k * Math.PI) : -.8 + 2.1 * ((k - .5) / .5) ** 3; m.rotation.z = s * a; });
+  sfx.crack(); sfx.leverHit(2); buzz([30, 20, 60]); hit(.8, .09); FX.flash = .4 * calm; FX.ca = .5 * calm; NS.crack(i, LITE ? 28 : 46, 6); burst(q.x, 2.3, q.z + .4, 90, 11, [2, 1.3, .4], 1, { size: 1.4 }); foil.pop(50, q.x, 2, q.z + .3, 9); tween(.3, k => { m.rotation.z = s * (1.3 - k * 1.1); m.position.y = 2.35 + k * 1.4; }).then(() => m.visible = false);
+  const put = (g, j, k0, y) => { const o = NS.show(g, j, 1), e = NS.eggs[j]; tween(.45, k => { const a = 1 + Math.exp(-k * 6) * Math.sin(k * 24) * .3; o.scale.setScalar(k0 * Math.min(1, k * 7) * a); o.position.set(e.x, y + .5 * (1 - (1 - k) ** 3), e.z + .45); }); };
+  put(`${gift.n}次`, i, 1.12, gift.cash ? 2.45 : 1.9); if (gift.cash) put(`${gift.cash}倍`, i, .84, 1.35); sfx.tada(); sfx.choir(gift.n > 8 || gift.cash ? 3 : 1); hint(`砸中 ${gift.n} 次免费旋转${gift.cash ? `，外加 ${fmt(cash)} 筹码` : ''}`, true); await wait(S.turbo ? .4 : .8);
+  const rest = M.GIFTS.filter(g => g !== gift && !(g.n === gift.n && !gift.cash && g.cash)).sort(() => Math.random() - .5); let c = 0; for (let j = 0; j < 3; j++) if (j !== i) { const g = rest[c++ % rest.length]; sfx.crack(); NS.crack(j, 12, 3); hit(.15); put(`${g.n}次`, j, .66, g.cash ? 2.1 : 1.7); if (g.cash) put(`${g.cash}倍`, j, .5, 1.4); await wait(.14); }
+  if (cash) { foil.pop(60, 0, 2, 2, 11); await bonusIn(cash, .8); } await waitSkip(S.turbo ? .8 : 1.5); await veil(() => nestScene(false));
+}
 // 三连：三个格子依次砸亮，光柱跟着拔起，最后“三连”拍出来
 async function triple(ev, heat) {
   const q = S.turbo ? .05 : .1; tween(.18 + q * 2, k => beamMat.uniforms.k.value = .2 + 2.4 * k).then(() => tween(.3, k => beamMat.uniforms.k.value = 2.6 - 1.9 * k)); for (const l of ev.lines) beams[l.id].visible = true; FX.win = 1;
@@ -475,16 +555,16 @@ async function triple(ev, heat) {
     for (const l of ev.lines) { const y = yc + (1 - l.cells[i]) * .97; slotAt(i, l.cells[i]).popTo = 1; reels[i].jolt = .7; burst((i - 1) * pitch, y, F + .6, LITE ? 16 : 26, 7, GLOW[l.sym], .8, { size: 1.2 }); }
     sfx.tri(i, heat); hit(.16 + i * .1, i === 2 ? .06 : .02); FX.pulse = .5 + i * .25; FX.kickV += (i - 1) * .7; await wait(q);
   }
-  FX.squashV -= 1.8; foil.pop(18, 0, yc + .5, F + 1, 7); tri.visible = true; const id = tri.id2 = (tri.id2 || 0) + 1;
-  tween(S.turbo ? .7 : 1.15, k => { if (tri.id2 !== id) return; const a = Math.min(1, k / .13), z = Math.max(0, (k - .8) / .2), e = a < 1 ? 2.6 - 1.6 * a * a : 1 + Math.exp(-(k - .13) * 14) * Math.sin((k - .13) * 48) * .22; tri.scale.setScalar(Math.max(.001, e * (1 - z * z)) * camBase.k); tri.position.set(0, 5.35 + z * .6, F + 1.25); tri.rotation.set(-.08, Math.sin(k * 9) * .16, (1 - a) * -.3); }).then(() => { if (tri.id2 === id) tri.visible = false; });
+  FX.squashV -= 1.8; foil.pop(18, 0, yc + .5, F + 1, 7); 
+  popText(tri, S.turbo ? .7 : 1.15);
 }
 async function celebrate(ev, prize, jp, heat, B0, rev, fire) {
   const ratio = prize / B0, tier = jp ? 4 : ratio >= 80 ? 3 : ratio >= 25 ? 2 : ratio >= 8 ? 1 : 0;
   await triple(ev, heat); setHeat(heat); FX.pulse = 1; spring(P.medal, .3 + heat * .06); if (heat > 1) { sfx.heat(heat); burst(0, 5.78, F + .4, 20 * heat, 4 + heat, [1.9, .7, .25], .7); hit(.1 * heat); }
   sfx.win(heat, Math.min(9, 3 + Math.ceil(ratio))); cheer(clamp(.3 + ratio / 20)); say(`赢得 ${fmt(prize)}${heat > 1 ? `，${M.HEAT[heat]} 倍` : ''}`);
   const names2 = [...new Set(ev.lines.map(l => M.SYM[l.sym].name))].join('、'); hint(`${names2}三连${ev.lines.some(l => l.wild) ? '，金雀顶替' : ''}${heat > 1 ? `，热度 ×${M.HEAT[heat]}` : ''}`);
-  if (rev) { hint(`狂飙！热度直接冲到 ×${M.HEAT[heat]}`); sfx.leverHit(4); hit(.4); burst(...HUB, 40, 8, hue(LV[4], 1.8), .8); L.glow = 1; await wait(.25); }
-  if (fire) { hint('龙焰！奖金翻倍'); sfx.flame(); L.glow = 1; for (let i = 0; i < 12; i++) wait(i * .04).then(() => { for (const x of [-1.9, 1.9]) burst(x, 2.1 + i * .3, F + .7, 7, 3.5, [1.9, .6 + i * .05, .1], .8, { g: -4, size: 2, up: 2.5 }); }); hit(.4, .04); await wait(.35); }
+  if (rev) { hint(`狂飙！热度直接冲到 ×${M.HEAT[heat]}`); await ult(4); await wait(.25); }
+  if (fire) { hint('龙焰！奖金翻倍'); await ult(5); for (let i = 0; i < 12; i++) wait(i * .04).then(() => { for (const x of [-1.9, 1.9]) burst(x, 2.1 + i * .3, F + .7, 7, 3.5, [1.9, .6 + i * .05, .1], .8, { g: -4, size: 2, up: 2.5 }); }); hit(.4, .04); await wait(.35); }
   if (!tier) { pay(Math.min(36, 5 + Math.ceil(ratio * 5)), .55); await countTo(prize, S.turbo ? .3 : .65); await waitSkip(S.turbo ? .1 : .4); return; }
   await wait(.45);
   const names3 = ['', '大赢', '狂赢', '暴赢', '头奖']; if (tier > 1) { FX.zoom = 1; FX.dim = .7; sfx.riser(.7); bird.tense = 1; for (let i = 0; i < 4; i++) { hit(.12 + i * .08); FX.pulse = 1; await wait(.16); } FX.zoom = 0; bird.tense = 0; } // 先屏住一口气
@@ -494,13 +574,16 @@ async function celebrate(ev, prize, jp, heat, B0, rev, fire) {
   await waitSkip(1.1 + tier * .4); await hideOv();
 }
 async function countTo(v, d, big) {
-  const t0 = T; let last = 0; skip = false; held = 0;
-  await until(() => { const k = skip ? 1 : clamp((T - t0) / d), e = 1 - (1 - k) ** 2; winShown = v * e; if (big) { setNum(Math.floor(winShown)); numG.scale.setScalar(1 + .06 * Math.abs(Math.sin(T * 22)) * (1 - k)); } shownTo = S.credit - v * (1 - e); if (T - last > .055 && k < 1) { sfx.count(k); last = T; } return k >= 1; });
-  winShown = v; shownTo = S.credit; if (big) setNum(v);
+  const t0 = T; let last = 0; skip = false; held = later;
+  await until(() => { const k = skip ? 1 : clamp((T - t0) / d), e = 1 - (1 - k) ** 2; winShown = v * e; if (big) { setNum(Math.floor(winShown)); numG.scale.setScalar(1 + .06 * Math.abs(Math.sin(T * 22)) * (1 - k)); } shownTo = S.credit - later - v * (1 - e); if (T - last > .055 && k < 1) { sfx.count(k); last = T; } return k >= 1; });
+  winShown = v; shownTo = S.credit - later; if (big) setNum(v);
 }
+// 金雀给的和金蛋里的筹码，单独数一遍
+async function bonusIn(v, d) { const w0 = winShown, t0 = T; let last = 0; later = held = 0; skip = false; await until(() => { const k = skip ? 1 : clamp((T - t0) / d); winShown = w0 + v * k; shownTo = S.credit - v * (1 - k); if (T - last > .055 && k < 1) { sfx.count(k); last = T; } return k >= 1; }); }
 const waitSkip = s => { const t = T + s; skip = false; return until(() => T >= t || skip); };
-async function freeIn(ev, again, more) {
+async function freeIn(ev, again, more, gift, cash) {
   ev.eggs.forEach((row, r) => slotAt(r, row).popTo = 1); for (let i = 0; i < 3; i++) { sfx.egg(i); FX.pulse = 1; hit(.25, .03); burst((i - 1) * pitch, yc + (1 - ev.eggs[i]) * .97, F + .5, 30, 5, [4, 2.4, .8], .8); await wait(.22); }
+  if (gift) await smash(gift, cash);
   inFree = true; setFree(true); ui(); await slam('免费旋转', '+' + more, 2); sfx.fanfare(1); cheer(1); say(`进入免费旋转，共 ${S.free} 次`); await waitSkip(1.9); await hideOv(); await wait(.2);
 }
 async function freeOut(won) {
@@ -512,19 +595,23 @@ async function freeOut(won) {
 /* ---------- 每帧更新 ---------- */
 let frameN = 0, shownTo = S.credit; const post = buildPost(renderer, scene, camera, LITE), bulbC = new THREE.Color(), colA = new THREE.Color(), px = { x: 0, y: 0, tx: 0, ty: 0 };
 const camBase = { z: 20, y: 4.9, ty: 4.2, x: .3, off: 0 };
-const warm = { cur: new THREE.Color(0x6d0713), key: new THREE.Color(0xffe2bd), l: new THREE.Color(0xff5a38), r: new THREE.Color(0x59d8c0), back: new THREE.Color(0xff9a60), glow: new THREE.Color(1.0, .5, .17) },
+const warm = { cur: new THREE.Color(0x6d0713), key: new THREE.Color(), l: new THREE.Color(), r: new THREE.Color(), back: new THREE.Color(), glow: new THREE.Color(1.0, .5, .17) },
   cool = { cur: new THREE.Color(0x2c0a5c), key: new THREE.Color(0xffd9f0), l: new THREE.Color(0xff2fa8), r: new THREE.Color(0x30b8ff), back: new THREE.Color(0xc060ff), glow: new THREE.Color(.7, .28, 1.2) };
+// 换场景：背景、地面、灯光颜色、雾和音乐一起换。同一时间只有一处场景在画
+let sceneN = 0; function setScene(n) {
+  if (sceneN === n) return; sceneN = n; const m = MOODS[n], th = n === 1; RM.theater.visible = RM.lamps.visible = dust.visible = th; cones.forEach(c => c.visible = th && !VA.on); SC.show(n); scene.background.setHex(m.bg); scene.fog.color.setHex(m.fog); for (const k of ['key', 'l', 'r', 'back']) warm[k].setHex(m[k]); setStyle(n); bake.key = ''; key.shadow.needsUpdate = true;
+}
 function update(dt0) {
   real += dt0; let dt = dt0; if (freeze > 0) { freeze -= dt0; dt = dt0 * .04; }
   T += dt * (phase === 'show' ? rush ? 4 : S.turbo ? 1.7 : 1 : 1); // 点一下跳过：剩下的演出四倍速走完
   for (const w of [...waits]) if (w.f ? w.f() : T >= w.t) { waits.delete(w); w.r(); }
   for (const t of [...tweens]) { const k = clamp((T - t.s) / t.d); t.f(k); if (k >= 1) { tweens.delete(t); t.r(); } }
   updateView(dt0); updateLever(dt); reels.forEach(q => updateReel(q, q.mode === 'spin' || q.mode === 'land' ? dt0 : dt)); /* 顿帧只停住砸下来的那一轮，别的轮子照转 */ updateCoins(dt); SP.update(dt); foil.update(dt, T); updateBird(dt);
-  FX.trauma = Math.max(0, FX.trauma - dt0 * 2.1); FX.ca = damp(FX.ca, 0, 7, dt0); FX.flash = damp(FX.flash, 0, 11, dt0); FX.dimV = damp(FX.dimV, FX.dim, 9, dt0); FX.zoomV = damp(FX.zoomV, Math.max(FX.zoom, busy && !ov.visible ? .16 : 0), FX.zoom ? 1.7 : 4, dt0); FX.freeV = damp(FX.freeV, inFree ? 1 : 0, 2.4, dt0); FX.pulse = damp(FX.pulse, 0, 5, dt);
+  FX.trauma = Math.max(0, FX.trauma - dt0 * 2.1); FX.ca = damp(FX.ca, 0, 7, dt0); FX.flash = damp(FX.flash, 0, 11, dt0); FX.dimV = damp(FX.dimV, FX.dim, 9, dt0); FX.zoomV = damp(FX.zoomV, Math.max(FX.zoom, busy && !ov.visible && !EG.on ? .16 : 0), FX.zoom ? 1.7 : 4, dt0); FX.freeV = damp(FX.freeV, inFree ? 1 : 0, 2.4, dt0); FX.pulse = damp(FX.pulse, 0, 5, dt);
   FX.kickV += (-260 * FX.kick - 12 * FX.kickV) * dt; FX.kick += FX.kickV * dt; FX.squashV += (-420 * FX.squash - 17 * FX.squashV) * dt; FX.squash += FX.squashV * dt;
   machine.rotation.z = -(FX.kick * .035 + L.a * .012) * calm + VIEW.roll * .5; machine.scale.set(1 - FX.squash * .1, 1 + FX.squash * .2, 1);
   // 灯光情绪
-  const f = FX.freeV, d = 1 - FX.dimV * .72, W = P.tubeMat.uniforms; key.color.lerpColors(warm.key, cool.key, f); key.intensity = 1200 * (1 - FX.dimV * .55); rimL.color.lerpColors(warm.l, cool.l, f); rimR.color.lerpColors(warm.r, cool.r, f); rimL.intensity = 700 * (1 + f * .6); back.color.lerpColors(warm.back, cool.back, f); back.intensity = 420 * d; UP.update(T, bird.flap, lookN); warm.cur.set(look.curtain); RM.curtain.color.lerpColors(warm.cur, cool.cur, f); RM.swag.color.copy(RM.curtain.color); RM.curtainShow.color.setScalar(1 - FX.dimV * .66); if (++frameN % 3 === 0 || !bake.key) bakeCurtain(lookN + ':' + f.toFixed(2)); if (LITE && frameN % (L.a > .01 || Math.abs(VIEW.vy) > .1 ? 2 : busy ? 3 : 5) === 0) key.shadow.needsUpdate = true; RM.globe.emissive.lerpColors(warm.glow, cool.glow, f).multiplyScalar(d); RM.halo.color.setRGB(1 - f * .3, 1 - f * .4, 1 + f * 1.6).multiplyScalar(d); scene.environmentIntensity = .72 * (1 - FX.dimV * .35); coneMat.uniforms.k.value = .11 * d + f * .08; coneMat.uniforms.c.value.lerpColors(warm.back, cool.back, f);
+  const f = FX.freeV, d = 1 - FX.dimV * .72, W = P.tubeMat.uniforms; key.color.lerpColors(warm.key, cool.key, f); key.intensity = 1200 * (1 - FX.dimV * .55); rimL.color.lerpColors(warm.l, cool.l, f); rimR.color.lerpColors(warm.r, cool.r, f); rimL.intensity = 700 * (1 + f * .6); back.color.lerpColors(warm.back, cool.back, f); back.intensity = 420 * d; UP.update(T, bird.flap, lookN); warm.cur.set(look.curtain); RM.curtain.color.lerpColors(warm.cur, cool.cur, f); RM.swag.color.copy(RM.curtain.color); RM.curtainShow.color.setScalar(1 - FX.dimV * .66); SC.update(sceneN, real, post.rt.height / 2); if ((++frameN % 3 === 0 || !bake.key) && sceneN === 1) bakeCurtain(lookN + ':' + f.toFixed(2)); if (LITE && frameN % (L.a > .01 || Math.abs(VIEW.vy) > .1 ? 2 : busy ? 3 : 5) === 0) key.shadow.needsUpdate = true; RM.globe.emissive.lerpColors(warm.glow, cool.glow, f).multiplyScalar(d); RM.halo.color.setRGB(1 - f * .3, 1 - f * .4, 1 + f * 1.6).multiplyScalar(d); scene.environmentIntensity = .72 * (1 - FX.dimV * .35); coneMat.uniforms.k.value = .11 * d + f * .08; coneMat.uniforms.c.value.lerpColors(warm.back, cool.back, f);
   if (L.flash > .02 && !FX.win && !ov.visible) { winLight.position.set(...L.at); winLight.intensity = 4 * L.flash * L.flash; } else { winLight.position.set(0, yc, F + 2.6); winLight.color.set(0xffb040); if (ov.visible) winLight.position.set(Math.sin(T * 2.4) * 4.2, ov.position.y + .7, ov.position.z + 1.7); winLight.intensity = damp(winLight.intensity, (ov.visible ? 13 : FX.win * 7) * (1 + .3 * Math.sin(T * 14)), 10, dt); } reelLight.intensity = 3.2 + FX.pulse * 9;
   const lv = [0, .25, .5, .75, 1.05][heatV]; W.level.value = damp(W.level.value, lv, lv ? 6 : 2.6, dt); W.time.value = T; W.pulse.value = FX.pulse; W.free.value = f;
   haloMat.uniforms.t.value = T; haloMat.uniforms.k.value = .5; beams.forEach(b => b.material.visible = !ov.visible); beamMat.uniforms.t.value = T; rayMat.uniforms.t.value = T; rayMat.uniforms.c.value.setRGB(1 - f * .3, .4 - f * .25, .08 + f * .8);
@@ -534,7 +621,7 @@ function update(dt0) {
   room.rotation.y = 0; dust.rotation.y = Math.sin(T * .05) * .3; dust.position.y = Math.sin(T * .2) * .3; cones[0].rotation.z = .42 + Math.sin(T * .4) * .06; cones[1].rotation.z = -.42 + Math.cos(T * .37) * .06;
   // 数字
   shownCredit = Math.abs(shownTo - shownCredit) < 1 ? shownTo : damp(shownCredit, shownTo, 16, dt0); const cs = fmt(shownCredit); if ((frameN & 1 || shownCredit === shownTo) && $('credit').textContent !== cs) $('credit').textContent = cs; if (frameN % 3 === 0 || !busy) P.win.set(fmt(winShown)); P.jack.set(fmt(S.jack * bet()));
-  updateVault(dt0);
+  updateVault(dt0); if (NS.root.visible) NS.update(dt, T, EG.on === 1);
   // 镜头
   px.x = damp(px.x, px.tx, 4, dt0); px.y = damp(px.y, px.ty, 4, dt0); const z = FX.zoomV, sh = FX.trauma ** 2 * calm, n = s => Math.sin(real * 47 * s + s * 9) * .6 + Math.sin(real * 83 * s) * .4;
   const dist = (camBase.z + VA.dolly * 9) * (1 - z * .24) * (1 + Math.abs(Math.sin(VIEW.yaw)) * .07), pc = VIEW.pitch > 0 ? VIEW.pitch : VIEW.pitch * .45, still = VIEW.drag ? 0 : 1;
@@ -560,7 +647,8 @@ function resize() {
   if (canvas.width !== W || canvas.height !== Y) { renderer.setPixelRatio(1); renderer.setSize(W, Y, false); } post.setSize(W, Y, ss, q.aa);
   if (seatArm.v !== !wideQ.matches) seatArm(seatArm.v = !wideQ.matches);
   // 把要看的东西放进上下控件之间的空当里
-  camera.aspect = w / h; const t = Math.tan(camera.fov * Math.PI / 360), va = VA.on, lev = va && VA.tab === 'levers', lk = lookN, wide = wideQ.matches, top = va ? (h < 480 ? 40 : 104) : wide ? 4 : 14, side = va && matchMedia('(min-width:700px) and (min-aspect-ratio:5/4)').matches ? $('card').offsetWidth + 24 : 0, bot = side ? 16 : va ? $('card').offsetHeight + 14 : wide ? 0 : $('hud').offsetHeight * .85, ch = lev ? 6.2 : (va ? 10.6 : wide ? 8.8 : 9.4) + (lk > 3 ? 1.1 : 0), cw = lev ? 3.9 : va ? 7.9 + (lk > 2 ? .5 : 0) : wide ? 7.4 : 6.1, cy = lev ? 2.6 : (va ? 4.3 : wide ? 4.75 : 4.45) + (lk > 3 ? .5 : 0), H = Math.max(ch / Math.max(.3, (h - top - bot) / h), cw / (camera.aspect * (1 - side / w)));
+  camera.aspect = w / h; if (EG.on) { const t = Math.tan(camera.fov * Math.PI / 360), H = Math.max(5.6 / Math.max(.4, (h - 150) / h), 5.5 / camera.aspect); camBase.off = 0; camBase.z = H / 2 / t + 1; camBase.ty = 2.5; camBase.y = 3.2; camBase.x = 0; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camBase.k = Math.min(1, H * camera.aspect / 7.7, H / 11); camera.updateProjectionMatrix(); return; }
+  const t = Math.tan(camera.fov * Math.PI / 360), va = VA.on, lev = va && VA.tab === 'levers', lk = lookN, wide = wideQ.matches, top = va ? (h < 480 ? 40 : 104) : wide ? 4 : 14, side = va && matchMedia('(min-width:700px) and (min-aspect-ratio:5/4)').matches ? $('card').offsetWidth + 24 : 0, bot = side ? 16 : va ? $('card').offsetHeight + 14 : wide ? 0 : $('hud').offsetHeight * .85, ch = lev ? 6.2 : (va ? 10.6 : wide ? 8.8 : 9.4) + (lk > 3 ? 1.1 : 0), cw = lev ? 3.9 : va ? 7.9 + (lk > 2 ? .5 : 0) : wide ? 7.4 : 6.1, cy = lev ? 2.6 : (va ? 4.3 : wide ? 4.75 : 4.45) + (lk > 3 ? .5 : 0), H = Math.max(ch / Math.max(.3, (h - top - bot) / h), cw / (camera.aspect * (1 - side / w)));
   camBase.off = (top - bot) / 2 / h * H; camBase.z = H / 2 / t + F; camBase.ty = cy + camBase.off; camBase.y = camBase.ty + (lev ? 1.1 : .7); camBase.x = side / 2 / h * H; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camBase.k = Math.min(1, H * camera.aspect / 7.7, H / 11); camera.updateProjectionMatrix(); fitArm(w); placeCharge.w = 0;
 }
 const ro = new ResizeObserver(es => { const b = es[0].devicePixelContentBoxSize?.[0]; if (b) dev = [b.inlineSize, b.blockSize]; resize(); }); try { ro.observe(canvas, { box: 'device-pixel-content-box' }); } catch { ro.observe(canvas); } addEventListener('resize', resize); resize();
@@ -572,12 +660,12 @@ function thumbs() {
   for (const n of names) { const o = symbolProto[n].clone(); s.add(o); renderer.render(s, c); const v = document.createElement('canvas'); v.width = v.height = 168; { const g = v.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, 168, 168); } thumbC[n] = v; s.remove(o);
     const box = document.createElement('div'), b = document.createElement('b'), t = document.createElement('span'); b.textContent = M.SYM[n].pay ? '×' + M.SYM[n].pay : '免费'; t.textContent = n === 'bird' ? '金雀' : M.SYM[n].name; box.append(v, b, t); $('pays').append(box); }
   $('lines').innerHTML = M.LINES.map(q => `<svg viewBox="0 0 72 72" aria-hidden="true">${[0, 1, 2].flatMap(x => [0, 1, 2].map(y => `<rect x="${x * 24 + 2}" y="${y * 24 + 2}" width="20" height="20" rx="4" fill="${q[x] === y ? '#d9a14a' : '#5c1520'}"/>`)).join('')}<polyline points="${q.map((y, x) => `${x * 24 + 12},${y * 24 + 12}`).join(' ')}" fill="none" stroke="#fff3d0" stroke-width="3"/></svg>`).join('');
-  $('rtp').textContent = '不算摇杆和技能，长期返还率约 97%，每把中奖率约 26%。五款摇杆的本事分别把它提高到约 107%、115%、104%、111%、113%。技能页会显示你这台机器的估算值。筹码是虚拟的，不能充值也不能兑换。';
+  $('rtp').textContent = '不算摇杆和技能，长期返还率约 99%，每把中奖率约 28%，金雀捣乱和金蛋里的筹码都算在内。五款摇杆的本事分别把它提高到约 110%、115%、106%、113%、115%。技能页会显示你这台机器的估算值。筹码是虚拟的，不能充值也不能兑换。';
 }
 
 function leverThumbs() {
   const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(24, 1, .1, 20), l = new THREE.DirectionalLight(0xffe8d0, 3), g = new THREE.Group(); l.position.set(-2, 3, 5); s.add(l, g); s.environment = scene.environment; s.background = new THREE.Color(0x3a0c14); c.position.set(0, 1.62, 4.6); c.lookAt(0, 1.62, 0);
-  renderer.setPixelRatio(1); renderer.setSize(288, 288, false); LV.forEach((v, i) => { if (!v) return; const o = v.o.clone(); o.visible = true; g.add(o); renderer.render(s, c); leverPic[i] = canvas.toDataURL('image/jpeg', .85); g.remove(o); });
+  renderer.setPixelRatio(1); renderer.setSize(288, 288, false); LV.forEach((v, i) => { if (!v) return; const o = v.o.clone(); o.visible = true; g.add(o); renderer.render(s, c); leverPic[i] = dexPic['l' + i] = canvas.toDataURL('image/jpeg', .85); g.remove(o); });
 }
 
 // 技能图标也用机台上的模型
@@ -585,6 +673,9 @@ function skillThumbs() {
   const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(24, 1, .1, 20), l = new THREE.DirectionalLight(0xffe8d0, 3); l.position.set(-2, 3, 5); s.add(l); s.environment = scene.environment; s.background = new THREE.Color(0x3a0c14); c.position.set(0, 0, 3);
   renderer.setPixelRatio(1); renderer.setSize(288, 288, false); const f = makeFeather(); f.scale.setScalar(1.35); f.rotation.z = .8; const x3 = text3d('×3', .72, { front: MAT.sign, back: MAT.wine }); x3.position.y = -.26;
   for (const [k, o] of Object.entries({ feather: f, respin: symbolProto.cherry.clone(), power: symbolProto.bird.clone(), pity: symbolProto.bell.clone(), warm: x3, nest: symbolProto.egg.clone() })) { s.add(o); renderer.render(s, c); skillPic[k] = canvas.toDataURL('image/jpeg', .88); s.remove(o); }
+  // 图鉴的小图
+  renderer.setSize(152, 152, false); const T3 = (t, k) => { const o = text3d(t, k, { front: MAT.sign, back: MAT.wine }); o.position.y = -k * .36; return o; }, coin = new THREE.Mesh(smallCoin(), MAT.gold); coin.scale.setScalar(2.7); coin.rotation.set(1.1, 0, .35);
+  for (const [k, o] of Object.entries({ peck: symbolProto.bird.clone(), swap: T3('三连', .5), egg: symbolProto.egg.clone(), rain: coin, ...Object.fromEntries(names.filter(n => M.SYM[n].pay).map(n => [n, symbolProto[n].clone()])), heat: T3('×5', .72), free: makeEgg(), w1: T3('大赢', .5), w2: T3('狂赢', .5), w3: T3('暴赢', .5), w4: T3('头奖', .5) })) { s.add(o); renderer.render(s, c); dexPic[k] = canvas.toDataURL('image/jpeg', .85); s.remove(o); }
 }
 
 /* ---------- 操作 ---------- */
@@ -593,7 +684,7 @@ hitBtn.position.set(0, 1.75, F + .4); hitReel.position.set(0, yc, F + .1); machi
 const pick = e => { const r = box; mouse.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(mouse, camera); return ray.intersectObjects(VA.on && VA.tab === 'levers' ? [hitArm] : [hitArm, hitBird, hitBtn, hitReel], false)[0]?.object; };
 let vBusy = false, grab = null; // 正在拖的那根手指，别的手指抬起或移动都不算
 canvas.addEventListener('pointerdown', e => {
-  unlock(); if (L.drag || VIEW.drag || vBusy) return; grab = e.pointerId; const o = pick(e); if (VA.on && VA.tab === 'levers' && o !== hitArm) { if (e.isPrimary) { VIEW.drag = { x: e.clientX, y: e.clientY, moved: 0, swipe: 1 }; canvas.setPointerCapture(e.pointerId); } return; }
+  unlock(); if (EG.on === 1) { eggTap(e.clientX - box.left, e.clientY - box.top); return; } if (L.drag || VIEW.drag || vBusy) return; grab = e.pointerId; const o = pick(e); if (VA.on && VA.tab === 'levers' && o !== hitArm) { if (e.isPrimary) { VIEW.drag = { x: e.clientX, y: e.clientY, moved: 0, swipe: 1 }; canvas.setPointerCapture(e.pointerId); } return; }
   if (o === hitBird && !busy) { VIEW.drag = { x: e.clientX, y: e.clientY, moved: 0, bird: 1, lx: e.clientX, s: 0 }; canvas.setPointerCapture(e.pointerId); return; }
   if (busy) { if (o === hitBtn) btnT = 1; press(); return; }
   if (o === hitArm && !busy) { L.drag = true; L.snap = L.fired = false; L.goal = 0; L.y = L.py = e.clientY; L.pt = e.timeStamp; L.moved = 0; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; }
@@ -603,7 +694,7 @@ canvas.addEventListener('pointermove', e => {
   if ((L.drag || VIEW.drag) && e.pointerId !== grab) return;
   const r = box; if (e.pointerType === 'mouse') { px.tx = (e.clientX - r.left) / r.width * 2 - 1; px.ty = 1 - (e.clientY - r.top) / r.height * 2; } // 手指点过的地方不能让镜头一直歪着
   if (VIEW.drag) { const g = VIEW.drag, dx = e.clientX - g.x, dy = e.clientY - g.y; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); if (g.swipe) VA.dx = dx; else if (g.bird) { g.s += Math.abs(e.clientX - g.lx); g.lx = e.clientX; if (g.s > 26) petBird(); } else if (g.moved > 7) { VIEW.dy = g.dy + dx / Math.min(r.width, 700) * 2.4; VIEW.dp = g.dp + dy / r.height * 1.1; canvas.style.cursor = 'grabbing'; } }
-  else if (L.drag) { const k = (e.clientY - L.y) / clamp(r.height * .155, 84, 122), now = e.timeStamp, dy = e.clientY - (L.py ?? e.clientY), sp = dy / Math.max(1, now - (L.pt ?? now)); L.py = e.clientY; L.pt = now; const flick = sp > 1.1 && e.clientY - L.y > 34; L.moved = Math.max(L.moved, Math.abs(e.clientY - L.y)); if (!L.snap) { L.goal = AMAX * .72 * clamp(k) ** LV[LN()].feel.curve; if (k > .78 || flick) { L.snap = true; if (!L.fired) { L.fired = true; if (vBusy) return; if (!VA.on) play(); else if (VA.tab === 'skins') trial(); } } } }
+  else if (L.drag) { const k = (e.clientY - L.y) / clamp(r.height * .155, 84, 122), now = e.timeStamp, dy = e.clientY - (L.py ?? e.clientY), sp = dy / Math.max(1, now - (L.pt ?? now)); L.py = e.clientY; L.pt = now; const flick = sp > 1.1 && e.clientY - L.y > 34; L.moved = Math.max(L.moved, Math.abs(e.clientY - L.y)); if (!L.snap) { L.goal = AMAX * .72 * clamp(k) ** LV[LN()].feel.curve; if (k > .78 || flick) { L.snap = true; if (!L.fired) { L.fired = true; if (vBusy) return; if (!VA.on) play(); else if (VA.tab !== 'levers') trial(); } } } }
   else if (e.pointerType === 'mouse') canvas.style.cursor = pick(e) ? 'pointer' : '';
 });
 const up = e => { btnT = 0; if (e.pointerId !== grab) return; grab = null; if (VIEW.drag) { const g = VIEW.drag; VIEW.drag = null; canvas.style.cursor = ''; if (g.swipe) { if (g.moved > 40) vaultGo(VA.dx < 0 ? 1 : -1); else if (g.moved < 8) { const k = (g.x - box.left) / box.width; if (k < .3) vaultGo(-1); else if (k > .7) vaultGo(1); } VA.dx = 0; } else if (g.bird) { if (g.s < 26) poke(); } else if (g.tap && g.moved <= 7 && !VA.on) press(); } if (L.drag) { L.drag = false; canvas.style.cursor = ''; if (L.fired) { if (L.a < AMAX * .97) L.auto = true; else { L.snap = false; sfx.spring(); } } else { if (L.moved < 6) { hint('按住摇杆往下拉到底'); L.v = 2.4; L.glow = 1; } sfx.spring(); } L.fired = false; } };
@@ -632,7 +723,7 @@ let tapT = 0; document.addEventListener('touchend', e => { const now = e.timeSta
 
 /* ---------- 存档 ---------- */
 function refresh() { // 换了一份存档，把画面整个对齐
-  LV.forEach((v, i) => { if (v) v.o.visible = i === S.lever; }); lookN = S.look; look = UP.show(lookN); setVoice(lookN); for (let i = 2; i <= 5; i++) UP.pop(i, 1); resize(); inFree = S.free > 0; setFree(inFree); setHeat(S.heat); chV = [...S.ch]; winShown = 0; shownTo = shownCredit = S.credit; estKey = ''; ui(); if ($('shop').open) renderShop();
+  LV.forEach((v, i) => { if (v) v.o.visible = i === S.lever; }); lookN = S.look; look = UP.show(lookN); setVoice(lookN); for (let i = 2; i <= 5; i++) UP.pop(i, 1); resize(); inFree = S.free > 0; setFree(inFree); setScene(S.scene); setHeat(S.heat); chV = [...S.ch]; winShown = 0; shownTo = shownCredit = S.credit; estKey = ''; ui(); if ($('shop').open) renderShop();
 }
 $('perks').innerHTML = M.LEVERS.map(q => `<div><dt>${q.name}：${q.perk}</dt><dd>${q.does}。手感：${q.note}。${q.cost ? fmt(q.cost) + ' 筹码。' : '免费。'}</dd></div>`).join('');
 $('looks').innerHTML = M.SKINS.map((q, i) => `<div><dt>${q.name}</dt><dd>${q.note}。${i ? `奖金 +${i * 5}%，` : ''}押注上限 ${fmt(M.BETS[M.maxBet(i + 1)])}，${q.cost ? fmt(q.cost) + ' 筹码' : '自带'}。</dd></div>`).join('');
@@ -644,7 +735,7 @@ let sure = 0; $('reset').addEventListener('click', () => { if (busy) return; if 
 
 /* ---------- 升级面板 ---------- */
 const nextSkill = k => M.SKILLS[k].cost[S.lv[k]], nextSkin = () => M.SKINS[S.skin]?.cost, afford = a => a.some(c => c && c <= avail());
-function badge() { $('menub').dataset.can = afford(Object.keys(M.SKILLS).map(nextSkill)); $('vaultb').dataset.can = afford([nextSkin(), ...M.LEVERS.filter((_, i) => !S.levers.includes(i + 1)).map(q => q.cost)]); if ($('shop').open) renderShop(); }
+function badge() { $('menub').dataset.can = afford(Object.keys(M.SKILLS).map(nextSkill)) || M.DEX.some(claimable); $('vaultb').dataset.can = afford([nextSkin(), ...M.LEVERS.filter((_, i) => !S.levers.includes(i + 1)).map(q => q.cost), ...M.SCENES.filter((_, i) => !S.scenes.includes(i + 1)).map(q => q.cost)]); if ($('shop').open) renderShop(); }
 function spend(c) { if (!c || avail() < c) return false; S.credit -= c; shownTo = avail(); return true; }
 function buySkill(k) {
   if (!spend(nextSkill(k))) return; S.lv[k]++; if (k === 'power' && S.lv[k] === 1) S.energy = M.skill(S.lv, 'power'); // 刚买就先送一次
@@ -662,36 +753,40 @@ async function buySkin() {
 /* ---------- 宝藏库 ---------- */
 const veil = async f => { const v = $('veil'); v.classList.add('on'); await new Promise(r => setTimeout(r, 230)); f(); await new Promise(r => setTimeout(r, 60)); v.classList.remove('on'); };
 function vaultScene() { // 同一个场景，只切换谁看得见
-  const on = VA.on, lev = on && VA.tab === 'levers'; machine.visible = coinMesh.visible = !lev; room.visible = !on; VT.root.visible = on; VT.stands.visible = lev; cones.forEach(c => c.visible = !on);
+  const on = VA.on, lev = on && VA.tab === 'levers', sc = on && VA.tab === 'scenes'; machine.visible = coinMesh.visible = !lev; room.visible = !on || sc; VT.root.visible = on && !sc; VT.stands.visible = lev; setScene(on ? sc ? VA.scene : 1 : S.scene); cones.forEach(c => c.visible = room.visible && sceneN === 1);
   arm.rotation.set(-.18, 0, 0); Object.assign(L, { a: 0, v: 0, drag: false, fired: false, auto: false, snap: false, notch: 0, goal: 0, tail: -.18, flash: 0 }); shock.o.visible = bolt.o.visible = trail.o.visible = false;
   arm = lev ? VT.arms[VA.lever] : P.arm; arm.add(hitArm); fitHit(); HUB.splice(0, 3, ...(lev ? VT.hub : home)); trail.o.position.set(...HUB); (lev ? rig : machine).add(fxG); VIEW.dy = VIEW.dp = 0; VA.x = (VA.lever - 1) * VT.GAP;
-  const n = on ? VA.skin : S.look; if (n !== lookN) { lookN = n; look = UP.show(n); for (let i = 2; i <= 5; i++) UP.pop(i, 1); setVoice(n); }
+  const n = on && !sc ? VA.skin : S.look; if (n !== lookN) { lookN = n; look = UP.show(n); for (let i = 2; i <= 5; i++) UP.pop(i, 1); setVoice(n); }
   $('vault').hidden = !on; $('hud').hidden = $('hint').hidden = on; $('bubble').hidden = true; if (on) renderVault(); resize(); if (lev) updateVault(.016); key.shadow.needsUpdate = true; bake.key = '';
 }
-async function openVault() { if (busy || vBusy || VA.on) return; vBusy = true; sfx.door(); await veil(() => { VA.on = true; VA.lever = S.lever; VA.skin = S.look; VA.dolly = 1; vaultScene(); }); vBusy = false; }
+async function openVault() { if (busy || vBusy || VA.on) return; vBusy = true; sfx.door(); await veil(() => { VA.on = true; VA.lever = S.lever; VA.skin = S.look; VA.scene = S.scene; VA.dolly = 1; vaultScene(); }); vBusy = false; }
 async function closeVault() { if (vBusy || !VA.on) return; vBusy = true; slamReq = true; for (let i = 0; i < 60 && busy; i++) await new Promise(r => setTimeout(r, 50)); await veil(() => { VA.on = false; vaultScene(); VA.dolly = .5; ui(); }); vBusy = false; topUp(); }
 async function vaultTab(t) { if (VA.tab === t || busy || vBusy) return; vBusy = true; sfx.click(); await veil(() => { VA.tab = t; VA.dolly = .5; vaultScene(); }); vBusy = false; }
+const VK = { levers: 'lever', skins: 'skin', scenes: 'scene' }, VN = () => VA.tab === 'scenes' ? M.SCENES.length : 5;
 function vaultPick(n) {
-  if (busy || n < 1 || n > 5) return; const k = VA.tab === 'levers' ? 'lever' : 'skin'; if (VA[k] === n) return; VA[k] = n; sfx.whoosh();
+  if (busy || vBusy || n < 1 || n > VN()) return; const k = VK[VA.tab]; if (VA[k] === n) return; VA[k] = n; sfx.whoosh();
+  if (k === 'scene') { vBusy = true; veil(() => { setScene(n); renderVault(); VA.dolly = .4; }).then(() => vBusy = false); return; }
   if (k === 'lever') { const x = VA.x; vaultScene(); VA.x = x; } // 展台滑过去
   else { VIEW.dy += n % 2 ? .9 : -.9; lookN = n; look = UP.show(n); setVoice(n); for (let i = 2; i <= 5; i++) UP.pop(i, 1); burst(0, 4.5, F + 1, 60, 8, [1.8, 1.2, .5], .8); FX.pulse = 1; sfx.stop(1, false); renderVault(); resize(); }
 }
-const vaultGo = d => vaultPick((VA.tab === 'levers' ? VA.lever : VA.skin) + d);
+const vaultGo = d => vaultPick(VA[VK[VA.tab]] + d);
 function updateVault(dt) {
   VA.dolly = damp(VA.dolly, 0, 3.6, dt); if (!VA.on || VA.tab !== 'levers') return; VA.x = damp(VA.x, (VA.lever - 1) * VT.GAP - VA.dx / box.width * 4, VA.dx ? 30 : 9, dt); VT.stands.position.x = -VA.x;
   VT.spots.forEach((g, i) => { if (g) { const d = Math.abs((i - 1) * VT.GAP - VA.x), k = clamp(1 - d / VT.GAP); g.visible = d < VT.GAP * 2.4; g.scale.setScalar(.84 + .16 * k); g.position.z = VT.hub[2] - (1 - k) * 1.1; g.rotation.y = clamp((VA.x - (i - 1) * VT.GAP) / VT.GAP, -1, 1) * .35; } });
 }
 function vaultAct() {
   if (busy) return; if (VA.tab === 'levers') { const n = VA.lever; if (n === S.lever) return; if (!S.levers.includes(n)) { if (!spend(M.LEVERS[n - 1].cost)) return; S.levers.push(n); sfx.coin(1); sfx.fanfare(0); foil.pop(60, 0, 2.5, 2.5, 9); burst(0, 3.6, 1.4, 70, 9, hue(LV[n], 1.8), 1); } else sfx.click(); setLever(n); ui(); topUp(); return; }
+  if (VA.tab === 'scenes') { const n = VA.scene; if (n === S.scene) return; if (!S.scenes.includes(n)) { if (!spend(M.SCENES[n - 1].cost)) return; S.scenes.push(n); sfx.coin(1); sfx.fanfare(0); foil.pop(60, 0, 4, 3, 10); } else sfx.click(); S.scene = n; cheer(1); save(); ui(); topUp(); return; }
   const n = VA.skin; if (n <= S.skin) { if (n === S.look) return; S.look = n; sfx.click(); cheer(1); save(); ui(); } else if (n === S.skin + 1) buySkin();
 }
+const VTABS = ['levers', 'skins', 'scenes'];
 function renderVault() {
-  const lev = VA.tab === 'levers', n = lev ? VA.lever : VA.skin, q = (lev ? M.LEVERS : M.SKINS)[n - 1], own = lev ? S.levers.includes(n) : n <= S.skin, use = lev ? S.lever === n : S.look === n, next = lev || n === S.skin + 1;
-  for (const b of $('vtabs').querySelectorAll('button')) b.setAttribute('aria-selected', b.dataset.t === VA.tab); $('vtabs').style.setProperty('--i', lev ? 0 : 1); $('vcredit').textContent = fmt(avail());
-  $('vname').textContent = q.name; $('vnote').textContent = q.note; $('vperk').innerHTML = lev ? `<b>${q.perk}</b>${q.does}` : `<b>加成</b>${n > 1 ? `奖金 +${Math.round(M.skinBonus(n) * 100)}%，` : ''}押注上限 ${fmt(M.BETS[M.maxBet(n)])}`;
-  const a = $('vact'); a.disabled = use || (!own && (!next || avail() < q.cost)); a.textContent = use ? '使用中' : own ? '换上' : next ? `${fmt(q.cost)} 筹码` : '先解锁上一级'; $('vtry').textContent = lev ? '往下拉摇杆，试手感和音效' : '拉摇杆试转，不花筹码。左右拖可以转着看';
-  $('vprev').disabled = n === 1; $('vnext').disabled = n === 5;
-  const html = (lev ? M.LEVERS : M.SKINS).map((v, i) => { const m = i + 1, has = lev ? S.levers.includes(m) : m <= S.skin, w = lev ? 0 : LOOKS[m].sw; return `<button data-n="${m}" aria-label="${v.name}${has ? '' : '，未解锁'}" aria-current="${m === n}" class="${has ? '' : 'lock'}">${lev ? `<img src="${leverPic[m]}" alt="">` : `<i style="--a:${w[0]};--b:${w[1]}"></i>`}</button>`; }).join(''); if ($('vstrip').dataset.h !== html) { $('vstrip').innerHTML = html; $('vstrip').dataset.h = html; }
+  const t = VA.tab, lev = t === 'levers', sc = t === 'scenes', n = VA[VK[t]], all = { levers: M.LEVERS, skins: M.SKINS, scenes: M.SCENES }[t], q = all[n - 1], has = m => lev ? S.levers.includes(m) : sc ? S.scenes.includes(m) : m <= S.skin, own = has(n), use = (lev ? S.lever : sc ? S.scene : S.look) === n, next = lev || sc || n === S.skin + 1;
+  for (const b of $('vtabs').querySelectorAll('button')) b.setAttribute('aria-selected', b.dataset.t === t); $('vtabs').style.setProperty('--i', VTABS.indexOf(t)); $('vcredit').textContent = fmt(avail());
+  $('vname').textContent = q.name; $('vnote').textContent = q.note; $('vperk').innerHTML = lev ? `<b>${q.perk}</b>${q.does}` : sc ? `<b>场景</b>${n > 1 ? `也可以集满图鉴的“${M.DEX.find(p => p.gift.scene === n).name}”免费领` : '出厂自带'}` : `<b>加成</b>${n > 1 ? `奖金 +${Math.round(M.skinBonus(n) * 100)}%，` : ''}押注上限 ${fmt(M.BETS[M.maxBet(n)])}`;
+  const a = $('vact'); a.disabled = use || (!own && (!next || avail() < q.cost)); a.textContent = use ? '使用中' : own ? '换上' : next ? `${fmt(q.cost)} 筹码` : '先解锁上一级'; $('vtry').textContent = lev ? '往下拉摇杆，试手感和音效' : sc ? '灯光和音乐会一起换，先看看再决定' : '拉摇杆试转，不花筹码。左右拖可以转着看';
+  $('vprev').disabled = n === 1; $('vnext').disabled = n === all.length;
+  const html = all.map((v, i) => { const m = i + 1, w = lev || sc ? 0 : LOOKS[m].sw; return `<button data-n="${m}" aria-label="${v.name}${has(m) ? '' : '，未解锁'}" aria-current="${m === n}" class="${has(m) ? '' : 'lock'}">${lev ? `<img src="${leverPic[m]}" alt="">` : sc ? `<img src="img/scene${m}.jpg" alt="">` : `<i style="--a:${w[0]};--b:${w[1]}"></i>`}</button>`; }).join(''); if ($('vstrip').dataset.h !== html) { $('vstrip').innerHTML = html; $('vstrip').dataset.h = html; }
 }
 $('vaultb').addEventListener('click', openVault); $('vx').addEventListener('click', () => { sfx.click(); closeVault(); }); $('vact').addEventListener('click', vaultAct); $('vprev').addEventListener('click', () => vaultGo(-1)); $('vnext').addEventListener('click', () => vaultGo(1));
 $('vtabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) vaultTab(b.dataset.t); }); $('vstrip').addEventListener('click', e => { const b = e.target.closest('button'); if (b) vaultPick(+b.dataset.n); });
@@ -704,12 +799,28 @@ function fill(id, rows) { const ul = $(id), old = had[id] || []; rows.forEach((h
 function renderShop() {
   const cost = fmt;
   fill('skills', Object.entries(M.SKILLS).map(([k, q]) => { const l = S.lv[k], c = q.cost[l], v = q.val; return `<li><img src="${skillPic[k]}" alt=""><div><b>${q.name}</b><span class="pips" role="img" aria-label="${l} 级，共 5 级">${v.map((_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</span><p>${q.note(v[Math.max(0, l - 1)])}${l && c ? `。下一级：${k === 'power' ? `${v[l]} 把` : k === 'pity' ? `${v[l]} 把` : k === 'nest' ? `${v[l]} 次` : Math.round(v[l] * 100) + '%'}` : ''}</p></div><button class="k buy" data-k="${k}" ${!c || avail() < c ? 'disabled' : ''}>${c ? cost(c) : '已满级'}</button></li>`; }));
-  $('wallet').textContent = fmt(avail()); const key = JSON.stringify([S.lv, S.skin, S.lever]); if (key === estKey) return; estKey = key; const id = ++estN;
+  renderDex(); $('wallet').textContent = fmt(avail()); const key = JSON.stringify([S.lv, S.skin, S.lever]); if (key === estKey) return; estKey = key; const id = ++estN;
   $('est').textContent = '正在估算返还率'; try { if (!estW) { estW = new Worker(new URL('./est.js', import.meta.url), { type: 'module' }); estW.onmessage = e => { if (e.data.id === estN) $('est').textContent = `长期返还率约 ${Math.round(e.data.rtp * 100)}%`; }; estW.onerror = () => $('est').textContent = ''; } estW.postMessage({ id, lv: { ...S.lv }, skin: S.skin, lever: S.lever }); } catch { $('est').textContent = ''; }
 }
 
+/* ---------- 图鉴 ---------- */
+const dexName = Object.fromEntries(M.DEX.flatMap(p => p.list.map(([k, n]) => [k, n]))), claimable = p => !S.pages.includes(p.id) && M.dexDone(S.dex, p);
+let toastT = 0; function found(keys) { // 点亮新格子：上方小条提示，不挡演出
+  save(); const done = M.DEX.find(p => claimable(p) && p.list.some(([k]) => keys.includes(k))), e = $('toast'); e.firstElementChild.textContent = done ? `“${done.name}”集满了，去菜单的图鉴领奖` : `图鉴点亮：${keys.slice(0, 2).map(k => dexName[k]).join('、')}${keys.length > 2 ? ` 等 ${keys.length} 个` : ''}`; $('hint').style.opacity = 0; e.hidden = false; e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop'); clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, done ? 4200 : 2400); sfx.heat(2); if (done) sfx.tada();
+}
+function renderDex() {
+  $('dexn').textContent = `${Object.keys(S.dex).length}/${Object.keys(dexName).length}`;
+  fill('pages', M.DEX.map(p => { const n = p.list.filter(([k]) => S.dex[k]).length, got = S.pages.includes(p.id), g = p.gift, what = g.scene ? `场景“${M.SCENES[g.scene - 1].name}”` : `${fmt(g.chips)} 筹码`; return `<li class="page"><div class="ptop"><div><b>${p.name}</b><span class="cnt">${n}/${p.list.length}</span><p>集满送${g.scene ? '' : ' '}${what}</p></div><button class="k buy" data-p="${p.id}" ${claimable(p) ? '' : 'disabled'}>${got ? '已领取' : '领取'}</button></div><div class="cells${p.list.length === 4 ? ' four' : ''}">${p.list.map(([k, a, d]) => `<div class="${S.dex[k] ? 'on' : ''}"><img src="${dexPic[k]}" alt=""><b>${a}</b><span>${d}</span></div>`).join('')}</div></li>`; }));
+}
+function claim(id) {
+  const p = M.DEX.find(q => q.id === id); if (!p || busy || !claimable(p)) return; S.pages.push(id); const g = p.gift; sfx.tada(); sfx.coin(1); cheer(1);
+  if (g.scene && !S.scenes.includes(g.scene)) { S.scenes.push(g.scene); $('dexmsg').textContent = `拿到场景“${M.SCENES[g.scene - 1].name}”，去宝库的场景页换上。`; } else { const v = g.chips || M.SCENES[g.scene - 1].cost; S.credit += v; shownTo = S.credit; $('dexmsg').textContent = `${g.scene ? '这个场景你已经有了，换成' : '拿到'} ${fmt(v)} 筹码。`; }
+  save(); ui();
+}
+$('pages').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b && !b.disabled) claim(b.dataset.p); });
+
 /* ---------- 启动 ---------- */
-setSound(S.sound); setMusic(S.music); setHeat(S.heat); setFree(inFree); setVoice(lookN); ui();
+setSound(S.sound); setMusic(S.music); setHeat(S.heat); setFree(inFree); setVoice(lookN); setScene(S.scene); ui();
 const refont = () => Promise.all(['700 40px "Finch Text"', '700 40px "Finch Num"'].map(f => document.fonts.load(f, '百搭免费赢得头奖0123'))).then(() => texts.forEach(t => t.redraw())).catch(() => {});
 refont();
 /* 预热：把所有平时藏着的东西（大字、闪电、光圈、九种符号、糊滚筒）先真画一遍，
@@ -784,5 +895,5 @@ function loop(t) {
   const ms = t - prev; prev = t; update(Math.min(.05, (lazy ? ms : pace(ms)) / 1000 || .016)); post.render(); if (!lazy) { watch(ms); steady(ms); } if (duty.want && !busy && phase === 'idle' && !L.drag && !VIEW.drag && !VA.on) adapt();
 }
 topUp(); Save.connect({ adopted: () => { refresh(); hint('已接上你的云端进度'); }, state: showSave, idle: () => until(() => !busy) });
-if (navigator.webdriver) window.__slot = { hitAt: (x, y) => { const o = pick({ clientX: x + box.left, clientY: y + box.top }); return o === hitArm ? 'arm' : o ? 'x' : ''; }, pt: n => { const o = { arm: hitArm, reel: hitReel, btn: hitBtn, bird: hitBird }[n], p = new THREE.Vector3(); camera.updateMatrixWorld(); o.updateWorldMatrix(true, false); o.localToWorld(p.set(0, n === 'arm' ? .15 : 0, 0)).project(camera); return [(p.x + 1) / 2 * box.width, (1 - p.y) / 2 * box.height]; }, run: () => requestAnimationFrame(loop), Save, post, scene, VIEW, coins, verts, fitArm, look2, applyLook, avail: () => avail(), hitArm, camera, box: () => box, charge: () => chV, Mset: M, setTier: t => { tier = t; resize(); }, q: () => ({ tier, ss: post.rt.width / canvas.width, aa: post.rt.samples, dev, w: canvas.width, h: canvas.height }), S, FX, reels, press, play, trial, openVault, closeVault, vaultTab, vaultPick, vaultAct, VA, poke, petBird, topUp, bird, foil, update, render: () => post.render(), audioInfo, audioStats, duty, watch, adapt, beat, sfx, strike, wake, setTab, panel, bolt, SP, L, setLever, feather: () => plumeObj.visible, force: s => force = Array.isArray(s) ? { stops: s } : s, buySkin, buySkill, UP, state: () => ({ phase, busy, inFree, T, winShown, credit: S.credit, heat: S.heat }), M, renderer };
+if (navigator.webdriver) window.__slot = { hitAt: (x, y) => { const o = pick({ clientX: x + box.left, clientY: y + box.top }); return o === hitArm ? 'arm' : o ? 'x' : ''; }, pt: n => { const o = { arm: hitArm, reel: hitReel, btn: hitBtn, bird: hitBird }[n], p = new THREE.Vector3(); camera.updateMatrixWorld(); o.updateWorldMatrix(true, false); o.localToWorld(p.set(0, n === 'arm' ? .15 : 0, 0)).project(camera); return [(p.x + 1) / 2 * box.width, (1 - p.y) / 2 * box.height]; }, run: () => requestAnimationFrame(loop), Save, post, scene, VIEW, coins, verts, fitArm, look2, applyLook, avail: () => avail(), hitArm, camera, box: () => box, charge: () => chV, Mset: M, setTier: t => { tier = t; resize(); }, q: () => ({ tier, ss: post.rt.width / canvas.width, aa: post.rt.samples, dev, w: canvas.width, h: canvas.height }), S, FX, reels, press, play, trial, openVault, closeVault, vaultTab, vaultPick, vaultAct, VA, setScene, setFree, SC, NS, EG, CT, eggAt, ult, claim, found, held: () => [held, later], poke, petBird, topUp, bird, foil, update, render: () => post.render(), audioInfo, audioStats, duty, watch, adapt, beat, sfx, strike, wake, setTab, panel, bolt, SP, L, setLever, feather: () => plumeObj.visible, force: s => force = Array.isArray(s) ? { stops: s } : s, buySkin, buySkill, UP, state: () => ({ phase, busy, inFree, T, winShown, credit: S.credit, heat: S.heat }), M, renderer };
 else requestAnimationFrame(loop);

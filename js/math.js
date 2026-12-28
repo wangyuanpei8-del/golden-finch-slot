@@ -1,12 +1,12 @@
 // 规则与概率。画面只负责演出，结果全部在这里决定。
 export const SYM = {
   bird:   { name: '金雀',  pay: 100, note: '百搭，可代替除金蛋外的任何符号' },
-  seven:  { name: '红七',  pay: 75 },
-  gem:    { name: '钻石',  pay: 25 },
-  bell:   { name: '金铃',  pay: 15 },
-  bar:    { name: 'BAR',   pay: 12 },
-  melon:  { name: '西瓜',  pay: 8 },
-  grape:  { name: '葡萄',  pay: 6 },
+  seven:  { name: '红七',  pay: 60 },
+  gem:    { name: '钻石',  pay: 20 },
+  bell:   { name: '金铃',  pay: 12 },
+  bar:    { name: 'BAR',   pay: 9 },
+  melon:  { name: '西瓜',  pay: 7 },
+  grape:  { name: '葡萄',  pay: 5 },
   lemon:  { name: '柠檬',  pay: 5 },
   cherry: { name: '樱桃',  pay: 5 },
   egg:    { name: '金蛋',  pay: 0, note: '三个滚轮各出一颗，进入免费旋转' },
@@ -23,7 +23,13 @@ for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) for (let c = 0; c < 3; c
 export const HEAT = [1, 1, 2, 3, 5];
 export const BETS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000];
 export const maxBet = skin => 6 + skin; // 每升一级外观，多开放一档押注
-export const FREE_SPINS = 8, FREE_RETRIGGER = 4;
+export const FREE_RETRIGGER = 4;
+// 三颗金蛋：进金库砸一颗。n 是免费次数，cash 是额外现金（总押注的倍数），w 是权重
+export const GIFTS = [{ n: 5, cash: 0, w: 35 }, { n: 8, cash: 0, w: 40 }, { n: 12, cash: 0, w: 19 }, { n: 8, cash: 20, w: 6 }];
+// 金雀捣乱：平均十几把来一次。cash 是下蛋和金币雨给的倍数
+export const PRANK = { p: .06, egg: [[1, 80], [2, 13], [5, 6], [20, 1]], rain: [[1, 85], [2, 12], [3, 3]] };
+const roll = (list, c) => { let t = c() * list.reduce((a, x) => a + x[1], 0); for (const x of list) if ((t -= x[1]) < 0) return x[0]; return list[0][0]; };
+
 export const JACKPOT_BASE = 200, JACKPOT_STEP = 0.03; // 以“总押注的倍数”计
 
 export const rand = n => {
@@ -57,7 +63,7 @@ export function suspense(win) {
     const a = win[0][ln[0]], b = win[1][ln[1]];
     if (a === 'egg' || b === 'egg') continue;
     const s = a === 'bird' ? b : a;
-    if ((a === b || a === 'bird' || b === 'bird') && SYM[s].pay >= 25) return s;
+    if ((a === b || a === 'bird' || b === 'bird') && SYM[s].pay >= 20) return s;
   }
   return null;
 }
@@ -116,26 +122,59 @@ export function resolve(o) {
     if (cells.length) { feather = cells[pick(cells.length)]; win = win.map(c => [...c]); win[feather[0]][feather[1]] = 'bird'; ev = evaluate(win); }
   }
   ev.jackpot = natural && ev.jackpot;
-  return { first, firstWin, stops, win, ev, pity, respin, feather, slash, near, zap, armed: !!o.armed };
+  let prank = null, tip = 0; // 金雀捣乱：没有别的本事发动时才来
+  if (o.prank && !o.armed && !zap && !slash && !respin && !feather && !ev.free && !ev.jackpot && (o.sure?.prank || chance() < PRANK.p)) {
+    const want = o.sure?.prank, k = chance(), pecks = [];
+    if (!ev.pay && want !== 'swap') for (let r = 0; r < 3; r++) for (const d of [1, -1]) { const st = [...stops]; st[r] += d; const w = show(st), e = evaluate(w); if (e.pay && !e.jackpot && !e.free) pecks.push({ r, d, st, w, e }); }
+    if (!ev.pay && pecks.length && (want === 'peck' || (!want && k < .5))) { const c = pecks[pick(pecks.length)]; prank = { k: 'peck', r: c.r, d: c.d }; stops = c.st; win = c.w; ev = c.e; }
+    else if (!ev.pay && (want === 'swap' || (!want && k < .62))) { // 把一整排叼成同一种
+      const rows = [0, 1, 2].filter(y => win.every(c => c[y] !== 'egg' && c[y] !== 'bird')); if (rows.length) { const y = rows[pick(rows.length)], s = win.map(c => c[y]).reduce((a, b) => SYM[b].pay < SYM[a].pay ? b : a), w = win.map(c => [...c]); w.forEach(c => c[y] = s); const e = evaluate(w); if (!e.free) { prank = { k: 'swap', row: y, sym: s }; win = w; ev = e; } }
+    }
+    if (!prank) { const kind = want === 'rain' || (want !== 'egg' && chance() < .5) ? 'rain' : 'egg'; tip = roll(PRANK[kind], chance); prank = { k: kind, tip }; }
+  }
+  return { first, firstWin, stops, win, ev, prank, tip, pity, respin, feather, slash, near, zap, armed: !!o.armed };
 }
 export function nextHeat(heat, pay, free, lv, chance = () => rand(1e6) / 1e6, jump = 0) { return pay ? Math.min(4, heat + 1 + jump) : free ? heat : heat > 1 && chance() < skill(lv, 'warm') ? heat - 1 : 0; }
+// 赢多少算大赢：0 普通，1 大赢，2 狂赢，3 暴赢，4 头奖
+export const tierOf = (prize, B, jp) => { const k = prize / B; return jp ? 4 : k >= 80 ? 3 : k >= 25 ? 2 : k >= 8 ? 1 : 0; };
+/* ---------- 图鉴 ---------- */
+export const SCENES = [
+  { name: '丝绒剧院', cost: 0, note: '红丝绒幕布、棋盘地面，慢悠悠的爵士' },
+  { name: '雪夜小镇', cost: 8000, note: '雪松、木屋和极光，雪一直在下，八音盒的曲子' },
+  { name: '深海遗迹', cost: 30000, note: '光从海面照下来，鱼群绕着石柱游，气泡往上冒' },
+  { name: '霓虹雨街', cost: 80000, note: '下着雨的夜街，招牌一闪一闪，合成器低音' },
+];
+export const DEX = [
+  { id: 'prank', name: '金雀捣乱', gift: { scene: 2 }, list: [['peck', '啄一口', '啄动一个滚轮，凑成三连'], ['swap', '叼一排', '把一整排变成同一种'], ['egg', '下金蛋', '蛋里有筹码'], ['rain', '金币雨', '从天上撒筹码']] },
+  { id: 'sym', name: '九种三连', gift: { scene: 3 }, list: ['cherry', 'lemon', 'grape', 'melon', 'bar', 'bell', 'gem', 'seven', 'bird'].map(k => [k, SYM[k].name + '三连', `赔率 ×${SYM[k].pay}`]) },
+  { id: 'lever', name: '摇杆大招', gift: { scene: 4 }, list: [['l1', '老主顾', '经典红球'], ['l2', '落雷', '雷霆战锤'], ['l3', '斩击', '王者之剑'], ['l4', '狂飙', '霓虹骷髅'], ['l5', '龙焰', '赤金龙首']] },
+  { id: 'big', name: '大场面', gift: { chips: 1000000 }, list: [['heat', '热度全满', '连赢到 ×5'], ['free', '砸金蛋', '集齐三颗金蛋'], ['w1', '大赢', '赢到押注的 8 倍'], ['w2', '狂赢', '赢到押注的 25 倍'], ['w3', '暴赢', '赢到押注的 80 倍'], ['w4', '头奖', '三只金雀挨着']] },
+];
+function found(dex, { ev, out, l, q, heat, gift, tier }) {
+  const got = ev.lines.map(x => x.sym); if (out.prank) got.push(out.prank.k); if (q.fire) got.push('l' + l); if (heat === 4 && ev.pay) got.push('heat'); if (gift) got.push('free'); if (tier) got.push('w' + tier);
+  return [...new Set(got)].filter(k => !dex[k] && (dex[k] = 1));
+}
+export const dexDone = (dex, page) => page.list.every(([k]) => dex[k]);
+
 /* 一把的全部结算：花掉押注以外的一切都在这里算完并写回 st，画面只负责演。
    st: { lv, skin, lever, ch, heat, losses, energy, armed, free, freeWon, jack }，B 是总押注 */
 export function settle(st, B, o = {}) {
   const free = st.free > 0, l = st.lever, need = skill(st.lv, 'power'), armed = !free && st.armed && !!need && st.energy >= need, c0 = st.ch[l] || 0, full = c0 + 1 >= CHARGE[l] || !!o.full;
   if (free) st.free--; else { st.jack += JACKPOT_STEP; st.energy = armed ? 0 : Math.min(need || 0, st.energy + 1); st.armed = false; }
-  const out = resolve({ chance: o.chance, pick: o.pick, stops: o.stops, sure: o.sure, lv: st.lv, losses: free ? 0 : st.losses, armed, lever: l, full, zap: l === 2 && !free && full }), { ev } = out, heat0 = st.heat;
+  const out = resolve({ chance: o.chance, pick: o.pick, stops: o.stops, sure: o.sure, prank: !free && (!o.stops || !!o.sure?.prank), lv: st.lv, losses: free ? 0 : st.losses, armed, lever: l, full, zap: l === 2 && !free && full }), { ev } = out, heat0 = st.heat;
   const q = charge(l, o.full ? CHARGE[l] - 1 : c0, { free, pay: ev.pay, eggs: ev.free, near: out.near, heat: heat0, armed }); st.ch[l] = q.c;
   const rev = q.fire && l === 4, fire = q.fire && l === 5; if (!free) st.losses = ev.pay ? 0 : st.losses + 1;
   const heat = nextHeat(heat0, ev.pay, free, st.lv, o.chance, rev ? 1 : 0), refund = q.fire && l === 1 ? B : 0;
   let prize = Math.round(ev.pay * B / 5 * HEAT[heat] * (1 + skinBonus(st.skin)) * (fire ? 2 : 1)), jp = 0; if (ev.jackpot) { jp = Math.floor(st.jack * B); prize += jp; st.jack = JACKPOT_BASE; }
-  const more = ev.free ? free ? FREE_RETRIGGER : FREE_SPINS + skill(st.lv, 'nest') : 0; if (more && !free) st.freeWon = 0; if (free) st.freeWon += prize; st.free += more;
+  const chance = o.chance || (() => rand(1e6) / 1e6), gift = ev.free && !free ? GIFTS[o.sure?.gift ?? roll(GIFTS.map((g, i) => [i, g.w]), chance)] : null, bonus = Math.round(B * (out.tip + (gift?.cash || 0)));
+  const more = ev.free ? free ? FREE_RETRIGGER : gift.n + skill(st.lv, 'nest') : 0; if (more && !free) st.freeWon = 0; if (free) st.freeWon += prize; st.free += more;
   const last = free && st.free <= 0, won = st.freeWon; st.heat = last ? 0 : heat; if (last) st.freeWon = 0; // 免费旋转转完，热度当场归零
-  return { ...out, free, armed, heat0, heat, rev, fire, refund, prize, jp, more, last, won };
+  const fresh = st.dex ? found(st.dex, { ev, out, l, q, heat, gift, tier: tierOf(prize, B, jp) }) : [];
+  return { ...out, free, armed, heat0, heat, rev, fire, refund, prize, jp, more, last, won, gift, bonus, fresh };
 }
 // 估算长期返还率。头奖按解析值另加，免得少量样本抖动
 export function estimate(lv, skin, n, lever = 0) {
   const st = { lv, skin, lever, ch: [0, 0, 0, 0, 0, 0], heat: 0, losses: 0, energy: 0, armed: false, free: 0, freeWon: 0, jack: 0 }, o = { chance: Math.random, pick: k => Math.random() * k | 0 }, B = 1000, need = skill(lv, 'power'); let win = 0, bets = 0, hits = 0;
-  while (n-- > 0) { bets++; do { st.armed = !!need && st.energy >= need; const r = settle(st, B, o); st.jack = 0; win += r.prize - r.jp + r.refund; if (r.ev.pay && !r.free) hits++; } while (st.free > 0); }
+  while (n-- > 0) { bets++; do { st.armed = !!need && st.energy >= need; const r = settle(st, B, o); st.jack = 0; win += r.prize - r.jp + r.refund + r.bonus; if (r.ev.pay && !r.free) hits++; } while (st.free > 0); }
   return { rtp: win / bets / B + JACKPOT_BASE * 17 / 32768 + JACKPOT_STEP, hits: hits / bets };
 }

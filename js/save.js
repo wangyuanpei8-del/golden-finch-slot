@@ -2,7 +2,7 @@
 import * as M from './math.js';
 
 const KEY = 'finch-slot-v1', DEV = 'finch-slot-device';
-export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, ch: [0, 0, 0, 0, 0, 0], pulled: false, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
+export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, ch: [0, 0, 0, 0, 0, 0], pulled: false, armed: false, lever: 2, levers: [1, 2], scene: 1, scenes: [1], dex: {}, pages: [], t: 0, synced: 0 };
 const int = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d;
 // 任何来源的存档都先过一遍，坏数据不会把游戏弄坏
 export function clean(o) {
@@ -12,10 +12,12 @@ export function clean(o) {
   for (const k in M.SKILLS) s.lv[k] = int(o.lv?.[k], 0, 5, 0);
   for (const k of ['sound', 'music', 'turbo', 'armed', 'pulled']) if (typeof o[k] === 'boolean') s[k] = o[k];
   if (Array.isArray(o.levers)) s.levers = [...new Set([1, 2, ...o.levers.filter(n => Number.isInteger(n) && n > 0 && n <= M.LEVERS.length)])]; s.lever = s.levers.includes(o.lever) ? o.lever : 2;
+  if (Array.isArray(o.scenes)) s.scenes = [...new Set([1, ...o.scenes.filter(n => Number.isInteger(n) && n > 0 && n <= M.SCENES.length)])]; s.scene = s.scenes.includes(o.scene) ? o.scene : 1;
+  for (const p of M.DEX) for (const [k] of p.list) if (o.dex?.[k]) s.dex[k] = 1; if (Array.isArray(o.pages)) s.pages = M.DEX.map(p => p.id).filter(k => o.pages.includes(k));
   s.t = int(o.t, 0, 1e14, 0); s.synced = int(o.synced, 0, 1e14, 0); return s;
 }
 // 存档值多少：筹码加上已花在升级里的
-const worth = s => s.credit + M.SKINS.slice(0, s.skin).reduce((a, q) => a + q.cost, 0) + Object.keys(M.SKILLS).reduce((a, k) => a + M.SKILLS[k].cost.slice(0, s.lv[k]).reduce((x, y) => x + y, 0), 0) + s.levers.reduce((a, n) => a + M.LEVERS[n - 1].cost, 0);
+const worth = s => s.credit + M.SKINS.slice(0, s.skin).reduce((a, q) => a + q.cost, 0) + Object.keys(M.SKILLS).reduce((a, k) => a + M.SKILLS[k].cost.slice(0, s.lv[k]).reduce((x, y) => x + y, 0), 0) + s.levers.reduce((a, n) => a + M.LEVERS[n - 1].cost, 0) + s.scenes.reduce((a, n) => a + M.SCENES[n - 1].cost, 0);
 
 let S = null, doc = null, ready = false, dirty = false, writing = false, timer = 0, onAdopt = () => {}, onState = () => {}, state = 'local';
 let dev = 'x'; try { dev = localStorage.getItem(DEV) || Math.random().toString(36).slice(2, 10); localStorage.setItem(DEV, dev); } catch { /* 忽略 */ }
