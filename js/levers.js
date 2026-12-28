@@ -58,6 +58,6 @@ function dragon() {
 }
 export function buildLevers(classic) {
   const out = [null, { o: classic, glow: [], spark: [4, 2, .7], tip: 2.05 }];
-  for (const f of [hammer, sword, skull, dragon]) { const r = f(); out.push({ ...r, o: bake(r.g) }); }
+  for (const f of [hammer, sword, skull, dragon]) { const r = f(); out.push({ ...r, o: bake(r.g, true) }); }
   return out;
 }

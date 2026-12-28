@@ -1,38 +1,58 @@
 // 所有声音都用 Web Audio 现场合成，没有音频文件。
-let ctx, master, fx, verb, music, noiseBuf, spinNode, on = true, musicOn = true;
+let ctx, master, fx, verb, music, noiseBuf, ir, spinNode, on = true, musicOn = true, timer = 0, stuck = false, probing = false, woke = 0;
 const mtof = m => 440 * 2 ** ((m - 69) / 12), R = (a, b) => a + Math.random() * (b - a);
 
+/* 切到别的应用再回来，iOS 会把声音打断（状态变成 interrupted，或者显示在播其实已经停了）。
+   所以每次回到页面、每次点按都检查一遍：能恢复就恢复，恢复不了就在下一次点按时整个重建。 */
 export function unlock() {
-  if (ctx) { if (ctx.state === 'suspended' && on) ctx.resume(); return; }
+  if (!ctx || ctx.state === 'closed' || (stuck && !document.hidden)) { const old = ctx; ctx = null; spinNode = null; stuck = false; try { old?.close()?.catch?.(() => {}); } catch { /* 已经关了 */ } build(); }
+  revive();
+}
+function revive() {
+  if (!ctx || document.hidden) return; const c = ctx;
+  if (c.state !== 'running') { woke = performance.now(); c.resume()?.catch?.(() => {}); }
+  if (probing) return; probing = true; const t0 = c.currentTime;
+  setTimeout(() => { probing = false; if (c === ctx && !document.hidden) stuck = c.state !== 'running' || c.currentTime <= t0; }, 400);
+}
+export function suspend(hidden) {
+  if (!ctx) return; const c = ctx;
+  if (hidden) { c.suspend()?.catch?.(() => {}); return; }
+  stuck = false; // 先停再开，能唤醒“显示在播却没声音”的情况
+  Promise.resolve(c.state === 'running' ? c.suspend() : 0).catch(() => {}).then(() => { if (c === ctx) revive(); });
+}
+export const audioInfo = () => ({ state: ctx?.state, stuck, t: ctx?.currentTime, ctx });
+const mute = () => !ctx || (ctx.state !== 'running' && performance.now() - woke > 600); // 停着的时候别攒声音，免得恢复时一起炸出来
+function build() {
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-  ctx = new AC();
+  ctx = new AC(); woke = performance.now(); next = lastCoin = 0; { const c = ctx; c.onstatechange = () => { if (c === ctx && c.state !== 'running' && c.state !== 'closed' && !document.hidden) revive(); }; }
   master = ctx.createGain(); master.gain.value = on ? .85 : 0;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = .002; comp.release.value = .16;
   const lim = ctx.createWaveShaper(), cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(x * 1.6) * .97; } lim.curve = cv; lim.oversample = '2x';
   master.connect(comp).connect(lim).connect(ctx.destination); // 软限幅，重击时不破音
   fx = ctx.createGain(); fx.connect(master);
+  if (!noiseBuf) {
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const ir = ctx.createBuffer(2, ctx.sampleRate * 1.9, ctx.sampleRate);
+  ir = ctx.createBuffer(2, ctx.sampleRate * 1.9, ctx.sampleRate);
   for (let c = 0; c < 2; c++) { const a = ir.getChannelData(c); let lp = 0; for (let i = 0; i < a.length; i++) { const k = i / a.length; lp += ((Math.random() * 2 - 1) - lp) * (.75 - .6 * k); a[i] = lp * (1 - k) ** 3.2; } }
+  }
   verb = ctx.createConvolver(); verb.buffer = ir; const vg = ctx.createGain(); vg.gain.value = .5; verb.connect(vg).connect(master);
   music = ctx.createGain(); music.gain.value = musicOn ? .5 : 0; music.connect(master); const ms = ctx.createGain(); ms.gain.value = .35; music.connect(ms).connect(verb);
-  setInterval(schedule, 60);
+  timer ||= setInterval(schedule, 60);
 }
 export function setSound(v) { on = v; if (ctx) { master.gain.setTargetAtTime(v ? .85 : 0, ctx.currentTime, .02); } }
 export function setMusic(v) { musicOn = v; if (ctx) music.gain.setTargetAtTime(v ? .5 : 0, ctx.currentTime, .1); }
-export function suspend(h) { if (ctx) h ? ctx.suspend() : ctx.resume(); }
 
 // 基础发声：t 相对时间，a 起音，d 衰减
 function out(g, pan = 0, wet = 0, bus = fx) { let n = g; if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); n = p; } n.connect(bus); if (wet) { const w = ctx.createGain(); w.gain.value = wet; n.connect(w).connect(verb); } }
 function tone({ f, f2, t = 0, a = .002, d = .2, v = .2, type = 'sine', pan = 0, wet = 0, bus, lp }) {
-  if (!ctx) return; const T = ctx.currentTime + t, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type;
+  if (mute()) return; const T = ctx.currentTime + t, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type;
   o.frequency.setValueAtTime(f, T); if (f2) o.frequency.exponentialRampToValueAtTime(f2, T + d);
   g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(v, T + a); g.gain.exponentialRampToValueAtTime(.0001, T + a + d);
   if (lp) { const q = ctx.createBiquadFilter(); q.type = 'lowpass'; q.frequency.setValueAtTime(lp, T); q.frequency.exponentialRampToValueAtTime(Math.max(120, lp * .25), T + a + d); o.connect(q).connect(g); } else o.connect(g);
   out(g, pan, wet, bus); o.start(T); o.stop(T + a + d + .05);
 }
 function noise({ t = 0, a = .001, d = .1, v = .3, type = 'bandpass', f = 1500, f2, q = 1, pan = 0, wet = 0, bus }) {
-  if (!ctx) return; const T = ctx.currentTime + t, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; s.loop = true;
+  if (mute()) return; const T = ctx.currentTime + t, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; s.loop = true;
   b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, T); if (f2) b.frequency.exponentialRampToValueAtTime(f2, T + d);
   g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(v, T + a); g.gain.exponentialRampToValueAtTime(.0001, T + a + d);
   s.connect(b).connect(g); out(g, pan, wet, bus); s.start(T, Math.random()); s.stop(T + a + d + .05);

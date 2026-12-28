@@ -37,6 +37,8 @@ python3 -m http.server 8000
 | `js/models.js` | 机台、符号、金雀、场景和外观升级的模型 |
 | `js/levers.js` | 摇杆模型 |
 | `js/audio.js` | 音效和背景音乐 |
+| `js/fx.js` | 光效：拖尾火花、冲击波、光轨、闪电 |
+| `js/est.js` | 在后台线程估算返还率 |
 | `js/post.js` | 后期处理和环境光 |
 | `js/tilt.js` | 手机体感 |
 | `js/save.js` | 本机存档、云同步和存档码 |

@@ -55,16 +55,31 @@ const lathe = (pts, n = 40) => new THREE.LatheGeometry((pts[0][1] > pts.at(-1)[1
 const tube = (pts, r, n = 24) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => V3(...p))), seg(n), r, LITE ? 7 : 10);
 const spline = (pts, n = 40) => new THREE.SplineCurve(pts.map(p => V2(...p))).getPoints(n).map(p => [Math.max(p.x, 0), p.y]);
 
+/* 把颜色、粗糙度、金属度、清漆写进顶点，一个符号的十几种材质就能一次画完，看起来不变 */
+const FUSE = (LITE ? std : o => new THREE.MeshPhysicalMaterial(o))({ vertexColors: true, ...(LITE ? {} : { clearcoat: 1, clearcoatRoughness: .1 }) });
+FUSE.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM;attribute vec3 aE;varying vec4 vM;varying vec3 vE;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vE=aE;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vM;varying vec3 vE;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vM.y;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=vE;')
+    .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('material.clearcoat = clearcoat;', 'material.clearcoat = vM.z;').replace('material.clearcoatRoughness = clearcoatRoughness;', 'material.clearcoatRoughness = vM.w;'));
+};
+// 会随外观变色、会发光变化、带贴图的不能并
+const canFuse = m => m.isMeshStandardMaterial && !m.map && !m.transparent && m.envMapIntensity === 1 && !m.userData.base && !m.iridescence && ![MAT.jade, MAT.jadeDark, MAT.brass].includes(m);
+function paint(g, m) {
+  const n = g.attributes.position.count, c = m.color, e = m.emissive, i = m.emissiveIntensity, fill = (k, v) => { const a = new Float32Array(n * v.length); for (let j = 0; j < a.length; j++) a[j] = v[j % v.length]; g.setAttribute(k, new THREE.BufferAttribute(a, v.length)); };
+  fill('color', [c.r, c.g, c.b]); fill('aM', [m.roughness, m.metalness, m.clearcoat ?? 0, m.clearcoatRoughness ?? 0]); fill('aE', [e.r * i, e.g * i, e.b * i]);
+}
+
 // 按材质合并，减少绘制次数
-export function bake(src) {
+export function bake(src, fuse = false) {
   src.updateMatrixWorld(true);
   const by = new Map(), inv = src.matrixWorld.clone().invert();
   src.traverse(o => {
     if (!o.isMesh) return;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (!(o.material === FUSE ? ['position', 'normal', 'uv', 'color', 'aM', 'aE'] : ['position', 'normal', 'uv']).includes(k)) g.deleteAttribute(k);
     g.applyMatrix4(inv.clone().multiply(o.matrixWorld));
-    by.has(o.material) || by.set(o.material, []); by.get(o.material).push(g);
+    let m = o.material; if (fuse && m !== FUSE && canFuse(m)) { paint(g, m); m = FUSE; }
+    by.has(m) || by.set(m, []); by.get(m).push(g);
   });
   const out = new THREE.Group();
   for (const [m, gs] of by) { const o = new THREE.Mesh(mergeGeometries(gs), m); o.castShadow = o.receiveShadow = true; out.add(o); }
@@ -125,6 +140,7 @@ function leaf(len, m = MAT.leaf) {
 }
 const put = (o, p, r = [0, 0, 0], s = 1) => { o.position.set(...p); o.rotation.set(...r); o.scale.setScalar(s); return o; };
 
+const GLINT = std({ color: 0, emissive: 0xffffff, roughness: 1 });
 export function makeBird() {
   // 朝 +z，脚底在 y=0，高约 1.5
   const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
@@ -138,7 +154,7 @@ export function makeBird() {
   head.add(mesh(new THREE.ConeGeometry(.1, .24, 20), MAT.beak, [0, -.01, .55], [Math.PI / 2 + .12, 0, 0], [1.15, 1, .8]));
   for (const s of [-1, 1]) {
     head.add(ball(.105, MAT.cream, [s * .19, .13, .385], [1, 1, .55], 22), ball(.078, MAT.eye, [s * .185, .13, .432], [1, 1, .6], 22));
-    head.add(ball(.02, new THREE.MeshBasicMaterial({ color: 0xffffff }), [s * .185 + .025, .165, .474], null, 8));
+    head.add(ball(.02, GLINT, [s * .185 + .025, .165, .474], null, 8));
     body.add(mesh(tube([[s * .17, .12, .1], [s * .18, .02, .14]], .03, 4), MAT.beak));
     for (let i = -1; i <= 1; i++) body.add(ball(.035, MAT.beak, [s * .18 + i * .06, .02, .2], [1, .7, 2.2], 10));
   }
@@ -152,9 +168,9 @@ export function makeBird() {
     });
     return w;
   });
-  const b2 = bake(body), h2 = bake(head), t2 = bake(tail); t2.position.copy(tail.position); h2.position.copy(head.position);
+  const b2 = bake(body, true), h2 = bake(head, true), t2 = bake(tail, true); t2.position.copy(tail.position); h2.position.copy(head.position);
   b2.add(h2, t2);
-  const ws = wings.map(w => { const b = bake(w); b.position.copy(w.position); b2.add(b); return b; });
+  const ws = wings.map(w => { const b = bake(w, true); b.position.copy(w.position); b2.add(b); return b; });
   root.add(b2); root.userData = { body: b2, head: h2, wings: ws, tail: t2 };
   return root;
 }
@@ -224,7 +240,7 @@ const BUILD = {
   },
 };
 export const symbolProto = {};
-export function buildSymbol(k) { return symbolProto[k] = bake(BUILD[k]()); }
+export function buildSymbol(k) { return symbolProto[k] = bake(BUILD[k](), true); }
 
 /* ---------- 机台 ---------- */
 export const DIM = { W: 2.75, F: 1.3, yc: 3.6, step: 1, N: 12, R: 12 / (Math.PI * 2), pitch: 1.28, rw: 1.2 };
@@ -301,12 +317,12 @@ export function buildMachine() {
   for (let i = 0; i < n; i++) { const a0 = Math.PI * (i + .12) / n, a1 = Math.PI * (i + .88) / n, L = a => { const w = W - .78, h = 1.9 - .74; return 1 / Math.hypot(Math.cos(a) / w, Math.sin(a) / h); };
     const s = new THREE.Shape(); s.moveTo(Math.cos(a0) * .5, Math.sin(a0) * .5); s.lineTo(Math.cos(a0) * L(a0), Math.sin(a0) * L(a0)); s.lineTo(Math.cos(a1) * L(a1), Math.sin(a1) * L(a1)); s.lineTo(Math.cos(a1) * .5, Math.sin(a1) * .5);
     add(mesh(ext(s, .02, .014, 2), i % 2 ? MAT.brass : MAT.jadeDark, [0, 5.32, F + .03])); }
-  const signs = [['金', -1.02], ['雀', 1.02]].map(([c, x]) => { const t = text3d(c, .86, { front: MAT.sign, depth: .16, outline: .045, back: MAT.ink }); t.position.set(x, 5.42, F + .16); m.add(t); return t; });
+  const signs = [['金', -1.02], ['雀', 1.02]].map(([c, x]) => { const t = text3d(c, .86, { front: MAT.sign, depth: .16, outline: .045, back: MAT.ink }); const o = bake(t, true); o.position.set(x, 5.42, F + .16); m.add(o); return o; });
   parts.signs = signs;
   const med = new THREE.Group(); med.position.set(0, 5.78, F + .1);
-  med.add(mesh(new THREE.CylinderGeometry(.46, .5, .12, 48), MAT.gold, null, [Math.PI / 2, 0, 0]), mesh(new THREE.CylinderGeometry(.39, .39, .16, 48), MAT.ink, null, [Math.PI / 2, 0, 0]));
+  med.add(bake(group(mesh(new THREE.CylinderGeometry(.46, .5, .12, 48), MAT.gold, null, [Math.PI / 2, 0, 0]), mesh(new THREE.CylinderGeometry(.39, .39, .16, 48), MAT.ink, null, [Math.PI / 2, 0, 0])), true));
   parts.multi = { 1: '×1', 2: '×2', 3: '×3', 5: '×5' };
-  for (const k in parts.multi) { const t = text3d(parts.multi[k], .44, { front: MAT.sign, back: null, depth: .16 }); t.position.set(0, -.16, .08); t.visible = k === '1'; med.add(t); parts.multi[k] = t; }
+  for (const k in parts.multi) { const t = text3d(parts.multi[k], .44, { front: MAT.sign, back: null, depth: .16 }); const o = bake(t, true); o.position.set(0, -.16, .08); o.visible = k === '1'; med.add(o); parts.multi[k] = o; }
   parts.medal = med; m.add(med);
   // 走马灯泡
   const bulbPos = [], c1 = archCurve(.69, 5.28, F + .1); for (let i = 0; i <= 26; i++) bulbPos.push(c1.getPointAt(i / 26));
@@ -350,7 +366,7 @@ export function buildMachine() {
   // 顶座与金雀
   add(mesh(lathe([[0, .22], [.42, .22], [.46, .17], [.4, .1], [.62, .02], [.7, -.1], [.7, -.3], [0, -.3]], 48), MAT.gold, [0, 7.18, F - .9]));
   const bird = makeBird(); bird.position.set(0, 7.39, F - .9); bird.scale.setScalar(.95); parts.bird = bird; m.add(bird);
-  m.add(bake(stat));
+  m.add(bake(stat, true));
   return { root: m, parts };
 }
 
@@ -428,7 +444,7 @@ export function buildUpgrades(parts, root) {
     g.add(mesh(new THREE.TorusGeometry(.95, .06, 12, 64, Math.PI), CROWN, [0, 7.3, F0 - .7])); lv[4] = group(bake(g));
     const c = new THREE.Group(); c.add(mesh(new THREE.CylinderGeometry(.25, .22, .13, 32, 1, true), CROWN), mesh(new THREE.TorusGeometry(.225, .028, 10, 32), CROWN, [0, -.06, 0], [Math.PI / 2, 0, 0]));
     for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; c.add(mesh(new THREE.ConeGeometry(.06, .2, 10), CROWN, [Math.sin(a) * .24, .14, Math.cos(a) * .24]), ball(.032, i % 2 ? MAT.ruby : MAT.gemLight, [Math.sin(a) * .25, .25, Math.cos(a) * .25], null, 10), ball(.028, MAT.ruby, [Math.sin(a + .45) * .24, 0, Math.cos(a + .45) * .24], null, 10)); }
-    const cb = bake(c); cb.position.set(0, .54, .0); cb.rotation.x = -.06; cb.visible = false; parts.bird.userData.head.add(cb); parts.crown = cb;
+    const cb = bake(c, true); cb.position.set(0, .54, .0); cb.rotation.x = -.06; cb.visible = false; parts.bird.userData.head.add(cb); parts.crown = cb;
   }
   { // 5 级：环绕宝石
     const o = new THREE.Group(); o.position.set(0, 8.15, F0); o.rotation.set(.32, 0, .1); const spin = new THREE.Group(); o.add(spin);
@@ -454,4 +470,8 @@ export function buildUpgrades(parts, root) {
     },
   };
 }
-export function makeFeather() { const p = plume(.8, .2, CROWN); p.position.x = -.4; const g = group(p); return group(g); }
+export function makeFeather() { // 一根弯羽轴，两边排羽枝，根部留绒
+  const g = new THREE.Group(), at = k => [k * .95 - .48, Math.sin(k * 2.6) * .1, 0]; g.add(mesh(tube([0, .3, .6, 1].map(at), .013, 20), CROWN));
+  for (let i = 0; i < 15; i++) { const k = .16 + i / 14 * .8, L = .27 * Math.sin(Math.min(1, k * 1.15) * 2.5) + .05, [x, y] = at(k); for (const s of [-1, 1]) { const b = plume(L, .085, i % 3 ? CROWN : WING); b.position.set(x, y, i * .001); b.rotation.set(s * .3, 0, s * (.95 - k * .55)); b.scale.z = .35; g.add(b); } }
+  return group(bake(g, true));
+}
