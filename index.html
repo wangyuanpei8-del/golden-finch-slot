@@ -36,7 +36,9 @@ b.num{font:700 28px/1 "Finch Num",sans-serif;font-variant-numeric:tabular-nums}
 .orb[data-can=true]::after{content:"";position:absolute;right:4px;top:4px;width:11px;height:11px;border-radius:50%;background:#ff4a3a;box-shadow:0 0 0 2px #2a050b,0 0 10px #ff6a4a}
 #hint{position:absolute;left:16px;right:16px;bottom:128px;text-align:center;pointer-events:none;transition:opacity .35s}
 #hint span,#free span{font-weight:600;display:inline-block;padding:6px 20px;border-radius:22px;background:#240408d9;box-shadow:inset 0 0 0 1px #c98f3a66;color:var(--ivory)}
-#bubble{position:absolute;left:0;top:0;pointer-events:none}#bubble span{font-weight:700;position:absolute;bottom:6px;left:0;white-space:nowrap;padding:7px 16px;border-radius:18px;background:#fff3d2;color:#4a0a16;box-shadow:0 4px 14px #0008;transform:translateX(-50%)}#bubble span::after{content:"";position:absolute;left:50%;top:100%;margin-left:-7px;border:7px solid #0000;border-top-color:#fff3d2;border-bottom:0}#bubble.pop span{animation:bub .34s var(--ease)}@keyframes bub{from{opacity:0;transform:translateX(-50%) translateY(10px) scale(.6)}}
+#bubble{position:absolute;left:0;top:0;pointer-events:none}#bubble span{font-weight:700;position:absolute;bottom:6px;left:0;white-space:nowrap;padding:7px 16px;border-radius:18px;background:#fff3d2;color:#4a0a16;box-shadow:0 4px 14px #0008;transform:translateX(calc(-50% + var(--dx,0px)))}#bubble span::after{content:"";position:absolute;left:calc(50% - var(--dx,0px));top:100%;margin-left:-7px;border:7px solid #0000;border-top-color:#fff3d2;border-bottom:0}#bubble.pop span{animation:bub .34s var(--ease)}@keyframes bub{from{opacity:0;scale:.6}}
+#bubble[data-side=right] span,#bubble[data-side=left] span{bottom:auto;top:0;transform:translateY(-50%)}#bubble[data-side=right] span{left:10px}#bubble[data-side=left] span{left:auto;right:10px}#bubble[data-side=right] span::after,#bubble[data-side=left] span::after{top:50%;margin:-7px 0 0;border:7px solid #0000}#bubble[data-side=right] span::after{left:-14px;border-right-color:#fff3d2}#bubble[data-side=left] span::after{left:100%;border-left-color:#fff3d2}
+#charge{position:absolute;left:0;top:0;pointer-events:none;display:flex;gap:6px;align-items:baseline;padding:3px 10px;border-radius:12px;font-size:13px;font-weight:700;line-height:1.35;white-space:nowrap;color:#fff0cc;background:linear-gradient(90deg,#c8741f var(--p),#240408e6 var(--p));box-shadow:inset 0 0 0 1px #f0c67799,0 2px 8px #0008}#charge .num{font-size:14px;color:#fff}#charge[data-full=true]{background:linear-gradient(#ff8a3c,#b81a1a);box-shadow:0 0 0 1.5px #ffe0a0,0 0 14px #ff8a2c}
 #veil{position:absolute;inset:0;background:#0b0203;opacity:0;pointer-events:none;transition:opacity .22s;z-index:3}#veil.on{opacity:1;pointer-events:auto}
 /* 宝藏库 */
 #vault{position:absolute;inset:0;pointer-events:none;z-index:1}#vault>*{pointer-events:auto}
@@ -44,7 +46,7 @@ b.num{font:700 28px/1 "Finch Num",sans-serif;font-variant-numeric:tabular-nums}
 #vhead h2{margin:0;font:800 28px/1.1 "Finch Text",sans-serif}
 .seg{--i:0;--n:2;position:relative;display:grid;grid-template-columns:repeat(var(--n),1fr);padding:4px;border-radius:24px;background:#1c0307e6;box-shadow:inset 0 0 0 1px #c98f3a66}
 .seg::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 8px)/var(--n));border-radius:20px;background:var(--gold);transform:translateX(calc(var(--i)*100%));transition:transform .36s var(--ease)}
-.seg button{font-weight:700;position:relative;height:40px;min-width:68px;padding:0 10px;background:none;color:var(--soft);transition:color .25s}.seg [aria-selected=true]{color:#3a1206}
+.seg button{font-weight:700;position:relative;height:40px;min-width:68px;padding:0 10px;background:none;color:var(--soft);transition:color .25s}.seg [aria-selected=true],.seg [aria-pressed=true]{color:#3a1206}
 #card{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));transform:translateX(-50%);padding:14px 18px 16px;border-radius:22px;background:linear-gradient(#3f0a14f2,#210308f5);box-shadow:inset 0 0 0 1px #f0c67799,0 16px 50px #000a}
 #card h3{margin:0;font-size:24px;line-height:1.2;font-weight:800}#card p{margin:4px 0 0;font-size:15px;line-height:1.45;color:#f6e2c2}#vperk b{display:inline-block;margin-right:8px;padding:0 9px;border-radius:9px;background:#b8202f;color:#fff0cf;font-weight:700}
 .cardtop{display:flex;justify-content:space-between;align-items:center;gap:12px}#vtry{color:#ffb95c!important}
@@ -71,7 +73,7 @@ ol,ul:not(.list){margin:6px 0;padding-left:1.3em}ol li,ul:not(.list) li{margin:4
 #pays{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:14px}
 #pays div{background:#f7e8c6;color:#3a0a10;border-radius:14px;padding:8px;text-align:center;line-height:1.3}
 #pays canvas{width:84px;height:84px;display:block;margin:auto}#pays b{font:700 23px/1.1 "Finch Num","Finch Text",sans-serif;display:block}
-#lines{display:flex;gap:12px;flex-wrap:wrap}#lines svg{width:72px;height:72px}
+#lines{display:flex;gap:12px;flex-wrap:wrap}#lines svg{width:46px;height:46px}
 #power{position:absolute;left:14px;bottom:150px;width:68px;height:68px;border-radius:50%;padding:0;color:#fff1d2;line-height:1.1;background:radial-gradient(circle at 50% 25%,#ff5a3c,#a30d1c 75%);box-shadow:0 0 0 2px #ffe0a0,0 0 24px #ff8a2c;animation:beat 1.1s infinite alternate}#power[data-on=armed]{animation:none;background:radial-gradient(circle at 50% 25%,#ffd97a,#d0801c 80%);color:#3a1206}@keyframes beat{to{box-shadow:0 0 0 2px #ffe0a0,0 0 40px #ffae4c}}
 #power small{display:block;font-size:13px;font-weight:600;color:#ffd9a0}
 .list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
@@ -90,6 +92,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
 [hidden]{display:none!important}
 @media(max-height:520px){#hud{padding-top:4px;padding-bottom:6px}#hint{bottom:96px}dialog{height:96vh;height:96dvh}#vtry,#vnote{display:none}#card{width:330px;right:12px;top:calc(50% + 24px);padding:12px 16px}#card h3{font-size:25px}#card p{font-size:15px;margin-top:6px}.vrow{margin-top:8px}}
 @media(min-aspect-ratio:5/4){#hud{justify-content:flex-start;gap:14px;padding:0 max(24px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));background:none}#dash{order:3;margin-left:auto}#hint{bottom:20px}}
+@media(max-width:350px){#hud{gap:6px;padding-inline:8px}.orb{width:54px;height:54px;font-size:16px}#less,#more{width:38px;min-width:38px;height:38px}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.min.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head>
@@ -97,6 +100,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
 <main id="stage">
   <canvas id="gl" tabindex="0" aria-label="老虎机。按住右边的摇杆往下拉到底开转，转动时点滚轮拍停。"></canvas>
   <div id="free" hidden><span></span></div>
+  <div id="charge" hidden></div>
   <div id="bubble" hidden><span></span></div>
   <div id="hint"><span>按住右边的摇杆，往下拉到底</span></div>
   <button id="power" hidden><span>发威</span><small></small></button>
@@ -127,24 +131,25 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
     <div id="skillp"><div class="purse" style="margin-bottom:12px"><span>筹码</span><b class="num" id="wallet"></b><p id="est" aria-live="polite"></p></div><ul id="skills" class="list"></ul></div>
     <div id="rules" hidden>
       <h3>三步上手</h3>
-      <ol><li>用下面的加减号选押注。</li><li>按住右边的摇杆，往下拉到底。只有拉摇杆能开转。</li><li>同一条线上停出三个相同的符号就是三连，奖金马上到账。</li></ol>
+      <ol><li>用下面的加减号选押注。</li><li>按住右边的摇杆往下拉，或者快速往下一甩。只有拉摇杆能开转。</li><li>三个滚轮里相同的符号挨着排成一串就是三连，奖金马上到账。</li></ol>
       <h3>符号和赔率</h3><p>奖金 = 单线押注（总押注的五分之一）× 赔率 × 热度 × 机台加成。金雀是百搭，能代替除金蛋以外的任何符号。</p>
       <div id="pays"></div>
-      <h3>五条中奖线</h3><div id="lines"></div>
+      <h3>怎么算三连</h3><p>从左到右看，每一轮取一格，相邻两格在同一行，或者只差一行，就算挨着。直的、斜的、拐弯的都行，一共 17 种走法。只有从最上面直接跳到最下面不算。一把里有几串就赔几串。</p><div id="lines"></div>
       <h3>拍停</h3><p>转动时点一下滚轮、红按钮或按空格，三个轮子立刻砸停。结果在拉下摇杆时就已随机决定，拍停不影响输赢。</p>
       <h3>热度</h3><p>连续中奖会把灯管一节节点亮，奖金倍数依次为 ×1、×2、×3、×5。空一把就熄火归零。</p>
       <h3>免费旋转</h3><p>三个滚轮各停出一颗金蛋，送 8 次免费旋转，自动转完。期间热度只升不降，再集齐一次加 4 次。</p>
-      <h3>大奖</h3><p>一把赢到总押注的 8 倍叫大赢，25 倍叫狂赢，80 倍叫暴赢。三只金雀自然停在正中一线是头奖，赢走整个奖池。奖池每转一次都会上涨。</p>
-      <h3>五款摇杆的本事</h3><dl id="perks"></dl><p>免费旋转时，老主顾和落雷不起作用，其他三种照常。</p>
+      <h3>大奖</h3><p>一把赢到总押注的 8 倍叫大赢，25 倍叫狂赢，80 倍叫暴赢。三只金雀自然停出并且挨着就是头奖，赢走整个奖池。奖池每转一次都会上涨。</p>
+      <h3>五款摇杆的本事</h3><dl id="perks"></dl><p>摇杆旁边的小牌子写着攒到第几次，攒满必定发动。每款摇杆各攒各的，换回来进度还在。免费旋转时，老主顾和落雷不攒也不发动，其他三种照常。</p>
       <h3>五级机台</h3><dl id="looks"></dl><p>机台要按顺序解锁。换回旧外观不影响已经拿到的加成。</p>
       <h3>六种技能</h3><p>在技能页用筹码升级，每种 5 级，和摇杆的本事可以叠加。金雀发威充满后，主页左边会亮起“发威”按钮，点亮它再拉摇杆。</p>
       <h3>逗金雀</h3><p>点一下机顶的金雀，它会打招呼、转圈、唱歌或者飞一圈。按住它左右蹭是摸头。一直戳它会生气。</p>
       <h3>送筹码</h3><p>现在是测试期，筹码少于当前押注时，金雀会立刻送 10,000，不够就再送。</p>
-      <h3>演出快慢</h3><p>设置里的快速模式会缩短等待，三连的步骤都保留。大奖数钱时点一下画面可以跳过。系统开了“减弱动态效果”时，震动和闪光会变弱。</p>
+      <h3>演出快慢</h3><p>设置里的快速模式会缩短等待，三连的步骤都保留。演出时点一下画面，剩下的部分会快速走完。系统开了“减弱动态效果”时，震动和闪光会变弱。</p>
       <h3>转着看</h3><p>按住机台左右拨，松手它会带着惯性晃几下。甩得猛，托盘里的金币会跳起来，金雀也会站不稳。</p>
       <h3>返还率</h3><p id="rtp"></p>
     </div>
     <div id="news" hidden>
+      <article><h3>2.3 挨着就算 <time>2026-12-28</time></h3><ul><li>中奖规则改成挨着就算：相同符号从左到右连成一串就中，走法从 5 种变成 17 种。以前约四成的把数，三轮都有同样的符号却不算奖。</li><li>滚轮排列和赔率跟着重新调过，单条赔率降低，长期返还率和以前接近。三只金雀挨着就是头奖。</li><li>摇杆的本事改成攒够次数必定发动，摇杆旁边能看到进度。</li><li>修正：免费旋转转完时刷新，倍率会带进下一把。转动时改设置，热度会存错。转动时打开菜单，能提前看到奖金。</li><li>修正：横屏时金雀的话跑到屏幕外。竖屏拉杆时摇杆伸出屏幕。龙首等摇杆有些地方按不住。第三轮慢慢落时拍不停。</li><li>下拉距离缩短，也可以快速一甩。演出时点一下会快速走完。</li><li>设置里可以选画质，也可以重新检测。</li><li>金雀没人理时会歪头、偷看滚轮、抖羽毛、打瞌睡。</li></ul></article>
       <article><h3>2.2 新字体和大水果 <time>2026-12-28</time></h3><ul><li>界面文字换成简洁的粗黑体，数字换成圆润的粗体，字号和对比都加大，更醒目也更好认。</li><li>机台摆正居中，水果和其他符号放大。竖屏时摇杆装到机台正面，左右不再留空。</li></ul></article>
       <article><h3>2.1 大画面 <time>2026-12-28</time></h3><ul><li>机台放大，尽量铺满画面。横屏时按钮收到两个角上。</li><li>修正清晰度忽高忽低：画面固定用屏幕的真实像素，玩的时候不再自动降。</li><li>拨动机台有惯性，摇杆、金币和金雀会跟着晃。去掉体感。</li></ul></article>
       <article><h3>2.0 宝藏库 <time>2026-12-28</time></h3><ul><li>主页只留机台、余额、押注和两个入口，其他都收进宝库和菜单。</li><li>新增宝藏库：五款摇杆摆在展台上，每一根都能真的拉，先试手感和音效再换。五级机台可以转着看、免费试转。</li><li>五款摇杆各有手感、拉动声和本事：老主顾、落雷、斩击、狂飙、龙焰。</li><li>五级机台停轮时的声音各不相同。</li><li>只有拉摇杆能开转，去掉了自动和按钮开转。</li><li>三连重做：格子依次砸亮、光柱拔起。大奖加入烟花、金箔和合唱。</li><li>金雀可以互动。</li><li>全新字体。</li><li>筹码不够押注时立刻送 10,000。修正了送的筹码要再拉一次才显示的问题。</li></ul></article>
@@ -155,6 +160,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
     </div>
     <div id="setup" hidden>
       <div class="opts"><button class="k" id="sound" aria-pressed="true">声音</button><button class="k" id="music" aria-pressed="true">音乐</button><button class="k" id="turbo" aria-pressed="false">快速模式</button></div>
+      <h3>画质</h3><div id="qual" class="seg" style="--n:5"><button data-q="auto">自动</button><button data-q="eco">省电</button><button data-q="smooth">流畅</button><button data-q="high">高清</button><button data-q="ultra">极致</button></div><p id="qualmsg" role="status"></p><button class="k" id="retest">重新检测</button>
       <h3>存档</h3><p id="savest"></p>
       <textarea id="code" rows="2" aria-label="存档码" placeholder="把存档码粘贴到这里" spellcheck="false"></textarea>
       <div class="row"><button class="k" id="copy">复制存档码</button><button class="k" id="paste">读取存档码</button><button class="k" id="reset">重新开始</button></div><p id="codemsg" role="status"></p>

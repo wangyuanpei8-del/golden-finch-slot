@@ -2,13 +2,13 @@
 import * as M from './math.js';
 
 const KEY = 'finch-slot-v1', DEV = 'finch-slot-device';
-export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, zap: 0, pulled: false, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
+export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, ch: [0, 0, 0, 0, 0, 0], pulled: false, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
 const int = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d;
 // 任何来源的存档都先过一遍，坏数据不会把游戏弄坏
 export function clean(o) {
   const s = structuredClone(FRESH); if (!o || typeof o !== 'object') o = {};
   s.credit = int(o.credit, 0, 1e15, s.credit); s.skin = int(o.skin, 1, M.SKINS.length, 1); s.look = int(o.look, 1, s.skin, s.skin); s.bet = int(o.bet, 0, M.maxBet(s.skin), 3);
-  s.jack = Number.isFinite(o.jack) ? Math.min(1e6, Math.max(M.JACKPOT_BASE, o.jack)) : s.jack; s.heat = int(o.heat, 0, 4, 0); s.free = int(o.free, 0, 999, 0); s.freeWon = int(o.freeWon, 0, 1e15, 0); s.energy = int(o.energy, 0, 99, 0); s.losses = int(o.losses, 0, 1e6, 0); s.zap = int(o.zap, 0, 99, 0);
+  s.jack = Number.isFinite(o.jack) ? Math.min(1e6, Math.max(M.JACKPOT_BASE, o.jack)) : s.jack; s.heat = int(o.heat, 0, 4, 0); s.free = int(o.free, 0, 999, 0); s.freeWon = int(o.freeWon, 0, 1e15, 0); s.energy = int(o.energy, 0, 99, 0); s.losses = int(o.losses, 0, 1e6, 0); s.ch = M.CHARGE.map((n, i) => n ? int(Array.isArray(o.ch) ? o.ch[i] : i === 2 ? o.zap : 0, 0, n - 1, 0) : 0);
   for (const k in M.SKILLS) s.lv[k] = int(o.lv?.[k], 0, 5, 0);
   for (const k of ['sound', 'music', 'turbo', 'armed', 'pulled']) if (typeof o[k] === 'boolean') s[k] = o[k];
   if (Array.isArray(o.levers)) s.levers = [...new Set([1, 2, ...o.levers.filter(n => Number.isInteger(n) && n > 0 && n <= M.LEVERS.length)])]; s.lever = s.levers.includes(o.lever) ? o.lever : 2;
@@ -22,7 +22,7 @@ let dev = 'x'; try { dev = localStorage.getItem(DEV) || Math.random().toString(3
 const setState = v => { state = v; onState(v); }; export const saveState = () => state;
 
 export function load() { let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* 当作新档 */ } S = clean(raw); if (raw && !S.t) S.t = 1; return S; }
-const local = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* 隐私模式 */ } };
+const local = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); if (state === 'full') setState('local'); } catch { if (state !== 'full' && state !== 'cloud') setState('full'); } };
 export function save() { S.t = Date.now(); local(); dirty = true; if (ready) { clearTimeout(timer); timer = setTimeout(push, 2500); } }
 const payload = () => { const { synced, sound, music, ...o } = S; return { ...o, dev }; }; // 声音跟着设备走，不同步
 async function push() {
@@ -43,7 +43,7 @@ export async function connect({ adopted, state: st, idle }) {
   try {
     const use = n => window.claude?.use?.(n) ?? null, [db, user] = await Promise.all([use('db'), use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
     doc = db.doc(`data/users/${id}/save`);
-    const sync = async m => { const { cloud, pick } = await pull(m); if (pick === 'cloud') { await idle(); adopt(cloud); S.synced = S.t; dirty = false; local(); setState('cloud'); } else { ready = true; if (!cloud || S.t > cloud.t || !S.synced) { dirty = true; await push(); } else setState('cloud'); } ready = true; };
+    const sync = async m => { const { cloud, pick } = await pull(m); if (pick === 'cloud') { const t0 = S.t; await idle(); if (S.t !== t0 && choose(S, cloud) !== 'cloud') { ready = dirty = true; await push(); return; } adopt(cloud); S.synced = S.t; dirty = false; local(); setState('cloud'); } else { ready = true; if (!cloud || S.t > cloud.t || !S.synced) { dirty = true; await push(); } else setState('cloud'); } ready = true; };
     for (let i = 0; i < 4 && !ready; i++) { try { await sync(i ? S : mine); } catch { setState('error'); await new Promise(r => setTimeout(r, 3000 * (i + 1))); } }
     document.addEventListener('visibilitychange', async () => { if (!ready) return; if (document.hidden) { clearTimeout(timer); push(); } else if (!dirty) { try { await sync(structuredClone(S)); } catch { /* 下次再说 */ } } });
   } catch { /* 没登录或不支持：留在本机 */ }
