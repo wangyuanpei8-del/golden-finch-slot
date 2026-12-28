@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>金雀老虎机</title>
 <link rel="artifact-thumbnail" href="thumb.jpg">
-<meta name="claude:search" content="A 3D slot machine simulator in Chinese, played with virtual chips only. You pull a brass lever or press the red button, slap the reels to stop them early, drag or tilt a phone to turn the cabinet, build a heat multiplier from x1 to x5, win free spins or a jackpot, and spend winnings on skills, levers and new cabinet looks. Progress is saved. A jade-green art deco cabinet with sculpted fruit symbols stands before a red velvet curtain, with a fat golden goldfinch on top. Also called 老虎机, casino slots, fruit machine.">
+<meta name="claude:search" content="A 3D slot machine simulator in Chinese, played with virtual chips only. You pull a brass lever, slap the reels to stop them early, drag to swing the cabinet, build a heat multiplier from x1 to x5, win free spins or a jackpot, and spend winnings on skills, levers and new cabinet looks. Progress is saved. A jade-green art deco cabinet with sculpted fruit symbols stands before a red velvet curtain, with a fat golden goldfinch on top. Also called 老虎机, casino slots, fruit machine.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/num.woff2" as="font" type="font/woff2" crossorigin>
@@ -90,6 +90,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
 .seg::before,.k,#power{animation-duration:.01s!important;transition:none!important}}
 [hidden]{display:none!important}
 @media(max-height:520px){#hud{padding-top:4px;padding-bottom:6px}#hint{bottom:96px}dialog{height:96vh;height:96dvh}#vtry,#vnote{display:none}#card{width:330px;right:12px;top:calc(50% + 24px);padding:12px 16px}#card h3{font-size:25px}#card p{font-size:15px;margin-top:6px}.vrow{margin-top:8px}}
+@media(min-aspect-ratio:5/4){#hud{justify-content:flex-start;gap:14px;padding:0 max(24px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));background:none}#dash{order:3;margin-left:auto}#hint{bottom:20px}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.min.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head>
@@ -141,10 +142,11 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
       <h3>逗金雀</h3><p>点一下机顶的金雀，它会打招呼、转圈、唱歌或者飞一圈。按住它左右蹭是摸头。一直戳它会生气。</p>
       <h3>送筹码</h3><p>现在是测试期，筹码少于当前押注时，金雀会立刻送 10,000，不够就再送。</p>
       <h3>演出快慢</h3><p>设置里的快速模式会缩短等待，三连的步骤都保留。大奖数钱时点一下画面可以跳过。系统开了“减弱动态效果”时，震动和闪光会变弱。</p>
-      <h3>转着看</h3><p>按住机台左右拖，可以转到侧面看。手机上打开“体感”后，扭动手机机台就跟着转。体感需要在 Safari 或 Chrome 里打开这个页面。</p>
+      <h3>转着看</h3><p>按住机台左右拨，松手它会带着惯性晃几下。甩得猛，托盘里的金币会跳起来，金雀也会站不稳。</p>
       <h3>返还率</h3><p id="rtp"></p>
     </div>
     <div id="news" hidden>
+      <article><h3>2.1 大画面 <time>2026-12-28</time></h3><ul><li>机台放大，尽量铺满画面。横屏时按钮收到两个角上。</li><li>修正清晰度忽高忽低：画面固定用屏幕的真实像素，玩的时候不再自动降。</li><li>拨动机台有惯性，摇杆、金币和金雀会跟着晃。去掉体感。</li></ul></article>
       <article><h3>2.0 宝藏库 <time>2026-12-28</time></h3><ul><li>主页只留机台、余额、押注和两个入口，其他都收进宝库和菜单。</li><li>新增宝藏库：五款摇杆摆在展台上，每一根都能真的拉，先试手感和音效再换。五级机台可以转着看、免费试转。</li><li>五款摇杆各有手感、拉动声和本事：老主顾、落雷、斩击、狂飙、龙焰。</li><li>五级机台停轮时的声音各不相同。</li><li>只有拉摇杆能开转，去掉了自动和按钮开转。</li><li>三连重做：格子依次砸亮、光柱拔起。大奖加入烟花、金箔和合唱。</li><li>金雀可以互动。</li><li>全新字体。</li><li>筹码不够押注时立刻送 10,000。修正了送的筹码要再拉一次才显示的问题。</li></ul></article>
       <article><h3>1.3 更清晰更流畅 <time>2026-12-28</time></h3><ul><li>手机按原生分辨率画，电脑按 2 倍精度画。</li><li>修正第一次转动会卡一下的问题，每帧绘制次数减少约四成。</li><li>重做摇杆光效和升级面板。</li><li>修正双击误放大，以及切出去再回来没声音的问题。</li></ul></article>
       <article><h3>1.2 五款摇杆 <time>2026-12-28</time></h3><ul><li>新增五款摇杆。</li><li>转动声改成跟着音乐走的琶音。</li><li>新增存档码，手机画面更省电。</li></ul></article>
@@ -152,7 +154,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
       <article><h3>1.0 开张 <time>2026-12-28</time></h3><ul><li>第一版金雀老虎机：三轮五线、热度、免费旋转和头奖。</li></ul></article>
     </div>
     <div id="setup" hidden>
-      <div class="opts"><button class="k" id="sound" aria-pressed="true">声音</button><button class="k" id="music" aria-pressed="true">音乐</button><button class="k" id="turbo" aria-pressed="false">快速模式</button><button class="k" id="tilt" aria-pressed="false" hidden>体感</button></div>
+      <div class="opts"><button class="k" id="sound" aria-pressed="true">声音</button><button class="k" id="music" aria-pressed="true">音乐</button><button class="k" id="turbo" aria-pressed="false">快速模式</button></div>
       <h3>存档</h3><p id="savest"></p>
       <textarea id="code" rows="2" aria-label="存档码" placeholder="把存档码粘贴到这里" spellcheck="false"></textarea>
       <div class="row"><button class="k" id="copy">复制存档码</button><button class="k" id="paste">读取存档码</button><button class="k" id="reset">重新开始</button></div><p id="codemsg" role="status"></p>

@@ -45,10 +45,13 @@ const finish = taps => new THREE.RawShaderMaterial({
 export function buildPost(renderer, scene, camera, lite) {
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: lite ? 2 : 4, resolveDepthBuffer: false });
   const bloom = new Bloom(new THREE.Vector2(4, 4), .34, .5, 1.25), fin = finish(lite ? 9 : 16), quad = new FullScreenQuad(fin), k = lite ? .34 : .5;
+  // 缩小时取四处平均，越亮的点权重越低：单个反光点不会在泛光里变成一块方斑
   // 挡住个别 NaN 像素和金属边缘的过亮碎点，免得泛光把它放大成白块
-  const hp = bloom.materialHighPassFilter; hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); if(!(texel.r>=0.&&texel.g>=0.&&texel.b>=0.&&texel.r+texel.g+texel.b<200.)) texel = vec4(0.); texel.rgb = min(texel.rgb, vec3(12.));');
+  const hp = bloom.materialHighPassFilter; hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = vec4(0.); float ws = 0.; for(int i=0;i<4;i++){vec2 o = vec2(i<2?-1.:1., (i==0||i==2)?-1.:1.) * tap; vec4 s = texture2D( tDiffuse, vUv + o ); if(s.r>=0.&&s.g>=0.&&s.b>=0.&&s.r+s.g+s.b<900.){float w = 1./(1.+max(s.r,max(s.g,s.b))); texel += s*w; ws += w;}} texel /= max(ws,1e-4); if(!(texel.r>=0.&&texel.g>=0.&&texel.b>=0.&&texel.r+texel.g+texel.b<200.)) texel = vec4(0.); texel.rgb = min(texel.rgb, vec3(12.));');
+  hp.fragmentShader = 'uniform vec2 tap;\n' + hp.fragmentShader; hp.uniforms.tap = { value: new THREE.Vector2() };
   return { rt, bloom, fin: fin.uniforms,
-    setSize(w, h) { rt.setSize(w, h); bloom.setSize(w * k, h * k); fin.uniforms.px.value.set(1 / w, 1 / h); },
+    setSize(w, h, ss, aa) { // w、h 是屏幕真实像素，ss 是底图放大倍数
+      if (rt.samples !== aa) { rt.dispose(); rt.samples = aa; } rt.setSize(Math.round(w * ss), Math.round(h * ss)); const b = Math.min(k, Math.sqrt((lite ? 3.4e5 : 1.4e6) / (w * h))); bloom.setSize(w * b, h * b); hp.uniforms.tap.value.set(.25 / (w * b), .25 / (h * b)); fin.uniforms.px.value.set(1 / w, 1 / h); },
     render() {
       renderer.setRenderTarget(rt); renderer.render(scene, camera);
       fin.uniforms.tDiffuse.value = rt.texture; fin.uniforms.tBloom.value = bloom.run(renderer, rt.texture);
@@ -62,5 +65,5 @@ export function buildEnv(renderer) {
   put(.16, .045, .04, [0, 5, 0], [30, 20, 30]); put(.05, .04, .035, [0, -4.8, 0], [30, .2, 30]);
   put(5, 3.8, 2.7, [0, 13, -3], [9, .2, 3]); put(12, 9.5, 7, [-11, 5, 6], [.2, 10, 2.4]); put(9, 9.5, 10.5, [11, 5, 5], [.2, 10, 1.6]);
   put(5, 4, 3, [-4.5, 6, 14], [1.2, 8, .2]); put(4, 3.4, 2.8, [5.5, 7, 14], [2.6, 3, .2]); put(8, 1.4, .8, [-9, 3, -10], [4, 6, .2]); put(8, 2, 1, [9, 3, -10], [4, 6, .2]); put(1.6, 1.1, .7, [0, .2, 13], [14, .6, .2]);
-  const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, .02).texture; g.dispose(); return t;
+  const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, .02, .1, 100, { size: 512 }).texture; g.dispose(); return t;
 }

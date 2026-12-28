@@ -2,7 +2,7 @@
 import * as M from './math.js';
 
 const KEY = 'finch-slot-v1', DEV = 'finch-slot-device';
-export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, tilt: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, zap: 0, pulled: false, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
+export const FRESH = { credit: 5000, bet: 3, jack: M.JACKPOT_BASE, heat: 0, free: 0, freeWon: 0, sound: true, music: true, turbo: false, skin: 1, look: 1, lv: {}, energy: 0, losses: 0, zap: 0, pulled: false, armed: false, lever: 2, levers: [1, 2], t: 0, synced: 0 };
 const int = (v, a, b, d) => Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v))) : d;
 // 任何来源的存档都先过一遍，坏数据不会把游戏弄坏
 export function clean(o) {
@@ -10,7 +10,7 @@ export function clean(o) {
   s.credit = int(o.credit, 0, 1e15, s.credit); s.skin = int(o.skin, 1, M.SKINS.length, 1); s.look = int(o.look, 1, s.skin, s.skin); s.bet = int(o.bet, 0, M.maxBet(s.skin), 3);
   s.jack = Number.isFinite(o.jack) ? Math.min(1e6, Math.max(M.JACKPOT_BASE, o.jack)) : s.jack; s.heat = int(o.heat, 0, 4, 0); s.free = int(o.free, 0, 999, 0); s.freeWon = int(o.freeWon, 0, 1e15, 0); s.energy = int(o.energy, 0, 99, 0); s.losses = int(o.losses, 0, 1e6, 0); s.zap = int(o.zap, 0, 99, 0);
   for (const k in M.SKILLS) s.lv[k] = int(o.lv?.[k], 0, 5, 0);
-  for (const k of ['sound', 'music', 'turbo', 'tilt', 'armed', 'pulled']) if (typeof o[k] === 'boolean') s[k] = o[k];
+  for (const k of ['sound', 'music', 'turbo', 'armed', 'pulled']) if (typeof o[k] === 'boolean') s[k] = o[k];
   if (Array.isArray(o.levers)) s.levers = [...new Set([1, 2, ...o.levers.filter(n => Number.isInteger(n) && n > 0 && n <= M.LEVERS.length)])]; s.lever = s.levers.includes(o.lever) ? o.lever : 2;
   s.t = int(o.t, 0, 1e14, 0); s.synced = int(o.synced, 0, 1e14, 0); return s;
 }
@@ -24,14 +24,14 @@ const setState = v => { state = v; onState(v); }; export const saveState = () =>
 export function load() { let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* 当作新档 */ } S = clean(raw); if (raw && !S.t) S.t = 1; return S; }
 const local = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* 隐私模式 */ } };
 export function save() { S.t = Date.now(); local(); dirty = true; if (ready) { clearTimeout(timer); timer = setTimeout(push, 2500); } }
-const payload = () => { const { synced, sound, music, tilt, ...o } = S; return { ...o, dev }; }; // 声音和体感跟着设备走，不同步
+const payload = () => { const { synced, sound, music, ...o } = S; return { ...o, dev }; }; // 声音跟着设备走，不同步
 async function push() {
   if (!ready || !dirty) return; if (writing) { clearTimeout(timer); timer = setTimeout(push, 800); return; }
   writing = true; dirty = false; const t = S.t; setState('saving');
   try { await doc.set(payload()); S.synced = t; local(); setState('cloud'); } catch { dirty = true; setState('error'); clearTimeout(timer); timer = setTimeout(push, 15000); }
   writing = false;
 }
-export function adopt(o) { const keep = { sound: S.sound, music: S.music, tilt: S.tilt }; Object.assign(S, clean(o), keep); local(); onAdopt(); }
+export function adopt(o) { const keep = { sound: S.sound, music: S.music }; Object.assign(S, clean(o), keep); local(); onAdopt(); }
 // 决定用哪份：这台设备同步过就比谁更新；从没同步过就留更值钱的那份，免得旧进度被盖掉
 export function choose(mine, cloud) { if (!cloud) return 'mine'; if (!mine.t) return 'cloud'; if (!mine.synced) return worth(cloud) >= worth(mine) ? 'cloud' : 'mine'; return cloud.t > mine.synced && cloud.t > mine.t ? 'cloud' : 'mine'; }
 async function pull(mine) {

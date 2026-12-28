@@ -4,7 +4,6 @@ import { sfx, unlock, setSound, setMusic, setFree, setTense, suspend, audioInfo,
 import { makeSparks, makeShock, makeTrail, makeBolt, makePillars, makeSlash, makeFoil } from './fx.js';
 import { buildVault } from './vault.js';
 import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE } from './models.js';
-import { tilt, tiltStart, tiltOff, tiltGranted, recenter, ready as tiltReady } from './tilt.js';
 import * as Save from './save.js';
 import { buildLevers } from './levers.js';
 import { buildPost, buildEnv } from './post.js';
@@ -47,7 +46,7 @@ const { root: room, parts: RM } = buildRoom(); scene.add(room);
 await progress(85);
 
 const key = new THREE.SpotLight(0xffe2bd, 1200, 40, .42, .6, 2); key.position.set(-5, 14, 13); key.target.position.set(0, 3.2, 0);
-key.castShadow = true; key.shadow.mapSize.setScalar(LITE ? 1536 : 2048); key.shadow.bias = -.0003; key.shadow.normalBias = .03; key.shadow.camera.near = 8; key.shadow.camera.far = 30;
+key.castShadow = true; key.shadow.mapSize.setScalar(LITE ? 2048 : 3072); key.shadow.bias = -.0003; key.shadow.normalBias = .03; key.shadow.camera.near = 8; key.shadow.camera.far = 30;
 const rimL = new THREE.SpotLight(0xff5a38, 700, 30, .7, .8, 2), rimR = new THREE.SpotLight(0x59d8c0, 420, 30, .7, .8, 2);
 rimL.position.set(-9, 7, -3.5); rimR.position.set(9, 8, -3.5); rimL.target.position.set(0, 4, 0); rimR.target.position.set(0, 4, 0);
 const back = new THREE.SpotLight(0xff9a60, 420, 30, .9, 1, 2); back.position.set(0, 1, -1.5); back.target.position.set(0, 9, -7);
@@ -137,16 +136,18 @@ const beams = M.LINES.map(ln => {
   const o = new THREE.Mesh(g, beamMat); o.visible = false; o.renderOrder = 5; machine.add(o); return o;
 });
 
-/* ---------- 转动视角：体感 + 手指拖动 ---------- */
-const VIEW = { yaw: 0, pitch: 0, roll: 0, vy: 0, drag: null, dy: 0, dp: 0, slide: 0, jolt: 0, rest: 0, spin: 0 };
+/* ---------- 拨动机台：有惯性，松手后会晃几下再站稳 ---------- */
+const VIEW = { yaw: 0, pitch: 0, roll: 0, vy: 0, drag: null, dy: 0, dp: 0, ry: 0, rp: 0, slide: 0, jolt: 0, rest: 0, spin: 0 };
 function updateView(dt) {
-  const soft = (x, m) => m * Math.tanh(x / m), d = VIEW;
-  if (!d.drag) { d.dy = damp(d.dy, 0, 1.6, dt); d.dp = damp(d.dp, 0, 1.6, dt); }
-  const ty = soft(tilt.yaw * 1.7 + d.dy, .82), tp = soft(tilt.pitch * 1.2 + d.dp, .3), f = d.yaw;
-  d.yaw = damp(d.yaw, ty, 14, dt); d.pitch = damp(d.pitch, tp, 14, dt); d.roll = damp(d.roll, soft(tilt.roll * .5, .16), 10, dt); d.vy = damp(d.vy, (d.yaw - f) / Math.max(dt, .001), 12, dt);
-  d.slide = tilt.on ? soft(tilt.yaw - tilt.roll, .7) : 0;
-  // 用力晃：金币跳起来，金雀吓一跳
-  d.rest -= dt; if (tilt.shake > 13 && d.rest < 0) { d.rest = .5; d.jolt = clamp(tilt.shake / 32, .4, 1.2); FX.kickV += (d.yaw < 0 ? -1 : 1) * 1.2; FX.trauma = Math.min(1, FX.trauma + .3); bird.flap = 1; bird.hopV = 4; sfx.chirp(3); for (let i = 0; i < 5; i++) setTimeout(() => sfx.coin(1, rnd(-.6, .6)), i * 45); } tilt.shake = 0;
+  const soft = (x, m) => m * Math.tanh(x / m), d = VIEW, h = dt / 4;
+  if (d.drag) { if (!d.drag.swipe && !d.drag.bird) { d.ry = damp(d.ry, (d.dy - d.ly) / Math.max(dt, .004), 18, dt); d.rp = 0; } }
+  else if (VA.on) { d.ry = d.rp = 0; d.dy = damp(d.dy, 0, 1.6, dt); d.dp = damp(d.dp, 0, 1.6, dt); } // 宝库里慢慢转回来，方便细看
+  else for (let i = 0; i < 4; i++) { d.ry += (-30 * d.dy - 3.1 * d.ry) * h; d.dy += d.ry * h; d.rp += (-40 * d.dp - 7 * d.rp) * h; d.dp += d.rp * h; }
+  d.ry = clamp(d.ry, -11, 11); d.ly = d.dy; const f = d.yaw;
+  d.yaw = damp(d.yaw, soft(d.dy, 1.05), 24, dt); d.pitch = damp(d.pitch, soft(d.dp, .3), 20, dt); d.vy = damp(d.vy, (d.yaw - f) / Math.max(dt, .001), 16, dt);
+  d.roll = damp(d.roll, soft(-d.vy * .022 * calm, .075), 13, dt); d.slide = soft(-d.vy * .16, .7);
+  // 甩得猛：机台一震，金币跳起来，金雀吓一跳
+  d.rest -= dt; if (Math.abs(d.vy) > 4.6 && d.rest < 0 && !VA.on) { d.rest = .8; d.jolt = clamp(Math.abs(d.vy) / 9, .4, 1); sfx.whoosh(); buzz(14); FX.kickV += Math.sign(d.vy) * 1.1; bird.hopV = 3.6; bird.flap = 1; reels.forEach(q => q.jolt = .35); for (let i = 0; i < 4; i++) setTimeout(() => sfx.coin(.7, rnd(-.6, .6)), 60 + i * 45); }
   rig.rotation.set(0, d.yaw + d.spin, 0);
 }
 
@@ -304,7 +305,7 @@ function updateLever(dt) {
   if (L.idle > 7 && !L.drag && !busy && !VA.on) { L.idle = 0; L.v = 2.1; L.glow = .8; } L.idle = L.drag || busy ? 0 : L.idle + dt; // 闲久了自己点点头，提醒可以拉
   const n = Math.floor(L.a / LV[LN()].feel.notch); if (n > L.notch && L.a > was) { const k = L.a / AMAX; sfx.ratchet(k, LN()); buzz(LN() === 2 ? 16 : 8); if (n % 2) burst(HUB[0], HUB[1] + .1, HUB[2] + .45, 2, 1.8 + k * 2, LV[LN()].spark, .3); } L.notch = Math.max(0, n);
   for (const m of LV[LN()].glow) m.emissiveIntensity = m.userData.base * (1 + L.a * 1.1 + L.glow * 1.8);
-  const sh = LV[LN()].feel.shiver * (L.drag ? clamp(L.a * 3) : 0); arm.rotation.x = -.18 + L.a + Math.sin(real * 95) * sh; arm.rotation.z = Math.sin(real * 71) * sh;
+  const sh = LV[LN()].feel.shiver * (L.drag ? clamp(L.a * 3) : 0); arm.rotation.x = -.18 + L.a + Math.sin(real * 95) * sh; arm.rotation.z = Math.sin(real * 71) * sh + (VA.on ? 0 : clamp(VIEW.vy * .035, -.22, .22));
   // 光轨的尾巴慢半拍跟上，甩得越快拖得越长
   L.tail = damp(L.tail, arm.rotation.x, 11, dt); { const w = Math.abs(arm.rotation.x - L.tail), V = LV[LN()], u = trail.u; trail.o.visible = w > .02; u.a0.value = L.tail; u.a1.value = arm.rotation.x; u.len.value = V.tip; u.k.value = clamp(w * 1.5) * (L.snap || L.drag || L.auto ? 1 : .45); u.c.value.setRGB(...hue(V, 2.6)); }
   btn = damp(btn, btnT, 30, dt); P.button.position.z = .12 - btn * .09;
@@ -315,7 +316,7 @@ function setLever(n) { LV[S.lever].o.visible = false; S.lever = n; LV[n].o.visib
 let shownCredit = S.credit, busy = false, slamReq = false, skip = false, winTotal = 0, winShown = 0, phase = 'idle', force = null;
 const ui = () => {
   $('bet').textContent = fmt(bet()); $('less').disabled = busy || S.free > 0 || S.bet === 0; $('more').disabled = busy || S.free > 0 || S.bet >= M.maxBet(S.skin);
-  for (const [i, v] of [['turbo', S.turbo], ['sound', S.sound], ['music', S.music], ['tilt', tilt.on]]) $(i).setAttribute('aria-pressed', v);
+  for (const [i, v] of [['turbo', S.turbo], ['sound', S.sound], ['music', S.music]]) $(i).setAttribute('aria-pressed', v);
   uiPower(); badge(); if (VA.on) renderVault(); $('free').hidden = !inFree; $('free').firstChild.textContent = `免费旋转，还剩 ${S.free} 次`;
 };
 const uiPower = () => { const n = M.skill(S.lv, 'power'), b = $('power'), full = n && S.energy >= n; b.hidden = !n || !(full || S.armed); if (!n) return; b.style.setProperty('--e', Math.min(1, S.energy / n) * 100 + '%'); b.dataset.on = S.armed ? 'armed' : full ? 'full' : ''; b.querySelector('small').textContent = S.armed ? '下把发动' : full ? '可发动' : `${S.energy}/${n}`; };
@@ -438,7 +439,7 @@ async function triple(ev, heat) {
     sfx.tri(i, heat); hit(.16 + i * .1, i === 2 ? .06 : .02); FX.pulse = .5 + i * .25; FX.kickV += (i - 1) * .7; await wait(q);
   }
   FX.squashV -= 1.8; foil.pop(18, 0, yc + .5, F + 1, 7); tri.visible = true; const id = tri.id2 = (tri.id2 || 0) + 1;
-  tween(S.turbo ? .7 : 1.15, k => { if (tri.id2 !== id) return; const a = Math.min(1, k / .13), z = Math.max(0, (k - .8) / .2), e = a < 1 ? 2.6 - 1.6 * a * a : 1 + Math.exp(-(k - .13) * 14) * Math.sin((k - .13) * 48) * .22; tri.scale.setScalar(Math.max(.001, e * (1 - z * z))); tri.position.set(0, 5.35 + z * .6, F + 1.25); tri.rotation.set(-.08, Math.sin(k * 9) * .16, (1 - a) * -.3); }).then(() => { if (tri.id2 === id) tri.visible = false; });
+  tween(S.turbo ? .7 : 1.15, k => { if (tri.id2 !== id) return; const a = Math.min(1, k / .13), z = Math.max(0, (k - .8) / .2), e = a < 1 ? 2.6 - 1.6 * a * a : 1 + Math.exp(-(k - .13) * 14) * Math.sin((k - .13) * 48) * .22; tri.scale.setScalar(Math.max(.001, e * (1 - z * z)) * camBase.k); tri.position.set(0, 5.35 + z * .6, F + 1.25); tri.rotation.set(-.08, Math.sin(k * 9) * .16, (1 - a) * -.3); }).then(() => { if (tri.id2 === id) tri.visible = false; });
 }
 async function celebrate(ev, prize, jp, heat, B0, rev, fire) {
   const ratio = prize / B0, tier = jp ? 4 : ratio >= 80 ? 3 : ratio >= 25 ? 2 : ratio >= 8 ? 1 : 0;
@@ -482,11 +483,11 @@ function update(dt0) {
   for (const w of [...waits]) if (w.f ? w.f() : T >= w.t) { waits.delete(w); w.r(); }
   for (const t of [...tweens]) { const k = clamp((T - t.s) / t.d); t.f(k); if (k >= 1) { tweens.delete(t); t.r(); } }
   updateView(dt0); updateLever(dt); reels.forEach(q => updateReel(q, q.mode === 'spin' || q.mode === 'land' ? dt0 : dt)); /* 顿帧只停住砸下来的那一轮，别的轮子照转 */ updateCoins(dt); SP.update(dt); foil.update(dt, T); updateBird(dt);
-  FX.trauma = Math.max(0, FX.trauma - dt0 * 2.1); FX.ca = damp(FX.ca, 0, 7, dt0); FX.flash = damp(FX.flash, 0, 11, dt0); FX.dimV = damp(FX.dimV, FX.dim, 9, dt0); FX.zoomV = damp(FX.zoomV, Math.max(FX.zoom, busy && !ov.visible ? .35 : 0), FX.zoom ? 1.7 : 4, dt0); FX.freeV = damp(FX.freeV, inFree ? 1 : 0, 2.4, dt0); FX.pulse = damp(FX.pulse, 0, 5, dt);
+  FX.trauma = Math.max(0, FX.trauma - dt0 * 2.1); FX.ca = damp(FX.ca, 0, 7, dt0); FX.flash = damp(FX.flash, 0, 11, dt0); FX.dimV = damp(FX.dimV, FX.dim, 9, dt0); FX.zoomV = damp(FX.zoomV, Math.max(FX.zoom, busy && !ov.visible ? .16 : 0), FX.zoom ? 1.7 : 4, dt0); FX.freeV = damp(FX.freeV, inFree ? 1 : 0, 2.4, dt0); FX.pulse = damp(FX.pulse, 0, 5, dt);
   FX.kickV += (-260 * FX.kick - 12 * FX.kickV) * dt; FX.kick += FX.kickV * dt; FX.squashV += (-420 * FX.squash - 17 * FX.squashV) * dt; FX.squash += FX.squashV * dt;
   machine.rotation.z = -(FX.kick * .035 + L.a * .012) * calm + VIEW.roll * .5; machine.scale.set(1 - FX.squash * .1, 1 + FX.squash * .2, 1);
   // 灯光情绪
-  const f = FX.freeV, d = 1 - FX.dimV * .72, W = P.tubeMat.uniforms; key.color.lerpColors(warm.key, cool.key, f); key.intensity = 1200 * (1 - FX.dimV * .55); rimL.color.lerpColors(warm.l, cool.l, f); rimR.color.lerpColors(warm.r, cool.r, f); rimL.intensity = 700 * (1 + f * .6); back.color.lerpColors(warm.back, cool.back, f); back.intensity = 420 * d; UP.update(T, bird.flap, lookN); warm.cur.set(look.curtain); RM.curtain.color.lerpColors(warm.cur, cool.cur, f); RM.swag.color.copy(RM.curtain.color); RM.curtainShow.color.setScalar(1 - FX.dimV * .66); if (++frameN % 3 === 0 || !bake.key) bakeCurtain(lookN + ':' + f.toFixed(2)); if (LITE && frameN % (busy || L.a > .01 ? 2 : 3) === 0) key.shadow.needsUpdate = true; RM.globe.emissive.lerpColors(warm.glow, cool.glow, f).multiplyScalar(d); RM.halo.color.setRGB(1 - f * .3, 1 - f * .4, 1 + f * 1.6).multiplyScalar(d); scene.environmentIntensity = .72 * (1 - FX.dimV * .35); coneMat.uniforms.k.value = .11 * d + f * .08; coneMat.uniforms.c.value.lerpColors(warm.back, cool.back, f);
+  const f = FX.freeV, d = 1 - FX.dimV * .72, W = P.tubeMat.uniforms; key.color.lerpColors(warm.key, cool.key, f); key.intensity = 1200 * (1 - FX.dimV * .55); rimL.color.lerpColors(warm.l, cool.l, f); rimR.color.lerpColors(warm.r, cool.r, f); rimL.intensity = 700 * (1 + f * .6); back.color.lerpColors(warm.back, cool.back, f); back.intensity = 420 * d; UP.update(T, bird.flap, lookN); warm.cur.set(look.curtain); RM.curtain.color.lerpColors(warm.cur, cool.cur, f); RM.swag.color.copy(RM.curtain.color); RM.curtainShow.color.setScalar(1 - FX.dimV * .66); if (++frameN % 3 === 0 || !bake.key) bakeCurtain(lookN + ':' + f.toFixed(2)); if (LITE && frameN % (busy || L.a > .01 || Math.abs(VIEW.vy) > .1 ? 2 : 3) === 0) key.shadow.needsUpdate = true; RM.globe.emissive.lerpColors(warm.glow, cool.glow, f).multiplyScalar(d); RM.halo.color.setRGB(1 - f * .3, 1 - f * .4, 1 + f * 1.6).multiplyScalar(d); scene.environmentIntensity = .72 * (1 - FX.dimV * .35); coneMat.uniforms.k.value = .11 * d + f * .08; coneMat.uniforms.c.value.lerpColors(warm.back, cool.back, f);
   if (L.flash > .02 && !FX.win && !ov.visible) { winLight.position.set(...L.at); winLight.intensity = 4 * L.flash * L.flash; } else { winLight.position.set(0, yc, F + 2.6); winLight.color.set(0xffb040); if (ov.visible) winLight.position.set(Math.sin(T * 2.4) * 4.2, ov.position.y + .7, ov.position.z + 1.7); winLight.intensity = damp(winLight.intensity, (ov.visible ? 13 : FX.win * 7) * (1 + .3 * Math.sin(T * 14)), 10, dt); } reelLight.intensity = 3.2 + FX.pulse * 9;
   const lv = [0, .25, .5, .75, 1.05][S.heat]; W.level.value = damp(W.level.value, lv, lv ? 6 : 2.6, dt); W.time.value = T; W.pulse.value = FX.pulse; W.free.value = f;
   haloMat.uniforms.t.value = T; haloMat.uniforms.k.value = .5; beams.forEach(b => b.material.visible = !ov.visible); beamMat.uniforms.t.value = T; rayMat.uniforms.t.value = T; rayMat.uniforms.c.value.setRGB(1 - f * .3, .4 - f * .25, .08 + f * .8);
@@ -499,25 +500,31 @@ function update(dt0) {
   updateVault(dt0);
   // 镜头
   px.x = damp(px.x, px.tx, 4, dt0); px.y = damp(px.y, px.ty, 4, dt0); const z = FX.zoomV, sh = FX.trauma ** 2 * calm, n = s => Math.sin(real * 47 * s + s * 9) * .6 + Math.sin(real * 83 * s) * .4;
-  const dist = (camBase.z + VA.dolly * 9) * (1 - z * .24) * (1 + Math.abs(Math.sin(VIEW.yaw)) * .13), pc = VIEW.pitch > 0 ? VIEW.pitch : VIEW.pitch * .45, still = VIEW.drag || tilt.on ? 0 : 1;
-  camera.position.set(camBase.x + px.x * 1.1 * still + n(1) * sh * .34, camBase.y + px.y * .5 * still + n(1.13) * sh * .34 - z * .35 + Math.sin(pc) * dist, dist * Math.cos(pc)); camera.lookAt(camBase.x * (1 - z) + n(.9) * sh * .1, camBase.ty * (1 - z) + (yc + camBase.off) * z + n(1.07) * sh * .1, 0); camera.rotation.z += n(.83) * sh * .022;
-  ov.position.set(camBase.x * .6, 4.7 + camBase.off * .5, F + 2.4); ov.lookAt(camera.position); rays.rotation.z = T * .1;
+  const dist = (camBase.z + VA.dolly * 9) * (1 - z * .24) * (1 + Math.abs(Math.sin(VIEW.yaw)) * .07), pc = VIEW.pitch > 0 ? VIEW.pitch : VIEW.pitch * .45, still = VIEW.drag ? 0 : 1;
+  camera.position.set(camBase.x - (VA.on ? 0 : Math.sin(VIEW.yaw) * 1.9 * calm) + px.x * 1.1 * still + n(1) * sh * .34, camBase.y + px.y * .5 * still + n(1.13) * sh * .34 - z * .35 + Math.sin(pc) * dist, dist * Math.cos(pc)); camera.lookAt(camBase.x * (1 - z) + n(.9) * sh * .1, camBase.ty * (1 - z) + (yc + camBase.off) * z + n(1.07) * sh * .1, 0); camera.rotation.z += n(.83) * sh * .022;
+  ov.position.set(camBase.x * .6, 4.7 + camBase.off * .5, F + 2.4); ov.lookAt(camera.position); ov.scale.setScalar(camBase.k); rays.rotation.z = T * .1;
   if (!$('bubble').hidden) { v3.set(0, 2.05, 0).applyMatrix4(B.matrixWorld).project(camera); $('bubble').style.transform = `translate(${((v3.x * .5 + .5) * box.width).toFixed(1)}px,${((.5 - v3.y * .5) * box.height).toFixed(1)}px)`; }
   // 滚轮模糊的屏幕区域
   camera.updateMatrixWorld(); const u = post.fin; rig.updateMatrixWorld(); const pj = (x, y) => { v3.set(x, y, F - .3).applyMatrix4(machine.matrixWorld).project(camera); return [v3.x * .5 + .5, v3.y * .5 + .5]; };
   reels.forEach((q, r) => { const x = (r - 1) * pitch, lt = pj(x - .56, yc + 1.38), lb = pj(x - .56, yc - 1.38), rt = pj(x + .56, yc + 1.38), rb = pj(x + .56, yc - 1.38), y0 = Math.max(lb[1], rb[1]), y1 = Math.min(lt[1], rt[1]); u.rect.value[r].set(Math.max(lt[0], lb[0]), y0, Math.min(rt[0], rb[0]), y1); u.len.value.setComponent(r, q.fast.visible && q.fast.material.opacity > .99 ? 0 : (y1 - y0) / 2.76 * clamp(Math.max(0, Math.abs(q.v) - 3) / 18) * 1.25 * (q.mode === 'spin' || q.mode === 'land' ? 1 : 0)); });
   post.fin.time.value = real; post.fin.ca.value = FX.ca * calm; post.fin.flash.value = FX.flash; post.fin.vig.value = 1 + FX.dimV * .5; post.bloom.strength = .34 + FX.pulse * .12 + FX.dimV * .1;
 }
-// 清晰度：手机按屏幕原生像素渲染（iPhone 是 3 倍），电脑至少画 2 倍再缩小；总像素数封顶，带不动时 autoTune 会小步往下降
-const SCR = devicePixelRatio || 1, DPR = LITE ? Math.min(SCR, 3) : Math.min(Math.max(SCR, 2), 2.5), FLOOR = LITE ? Math.min(DPR, 1.8) : Math.min(SCR, 1.5), TKEY = 'finch-slot-quality';
-let scale = 1, quality = 1, box = canvas.getBoundingClientRect(); const seen = (() => { try { const q = JSON.parse(localStorage.getItem(TKEY)); return q && q.v === 1 && Date.now() - q.t < 2 * 864e5 && q.s >= .3 && q.s <= 1 ? q : null; } catch { return null; } })(); if (seen) scale = seen.s;
+/* 清晰度：画布永远等于屏幕的真实像素，玩的过程中从不改动。
+   差别只在底图：普通屏先画大再缩小；显卡弱就少一点抗锯齿。档位在加载时量一次，记住后只升不降。 */
+const TKEY = 'finch-slot-view', MAXPX = LITE ? 6.2e6 : 9e6, dense = () => LITE || devicePixelRatio >= 1.5;
+const TIERS = () => dense() ? [{ ss: 1, aa: 4 }, { ss: 1, aa: 2 }, { ss: .85, aa: 2, lim: 28 }] : [{ ss: 2, aa: 4 }, { ss: 1.5, aa: 4 }, { ss: 1, aa: 4 }, { ss: 1, aa: 2, lim: 18 }];
+let tier = 1, dev = null, box = canvas.getBoundingClientRect();
 function resize() {
-  const w = stage.clientWidth || 1, h = stage.clientHeight || 1; quality = Math.max(FLOOR, Math.min(DPR, Math.sqrt((LITE ? 2.4e6 : 5.2e6) / (w * h))) * scale); renderer.setPixelRatio(quality); renderer.setSize(w, h, false); post.setSize(canvas.width, canvas.height); box = canvas.getBoundingClientRect();
+  const w = stage.clientWidth || 1, h = stage.clientHeight || 1, pr = devicePixelRatio || 1; box = canvas.getBoundingClientRect();
+  let W = Math.round(box.width * pr), Y = Math.round(box.height * pr); if (dev && Math.abs(dev[0] - W) < 3 && Math.abs(dev[1] - Y) < 3) [W, Y] = dev; // 浏览器肯报准确的像素数就用它，差一个像素都会发虚
+  const cap = Math.min(1, LITE ? 3 / pr : 1, Math.sqrt(MAXPX / (W * Y))); if (cap < 1) { W = Math.round(W * cap); Y = Math.round(Y * cap); } W = Math.max(1, W); Y = Math.max(1, Y);
+  const q = TIERS()[Math.min(tier, TIERS().length - 1)], ss = Math.min(q.ss, Math.max(1, Math.sqrt(MAXPX / (W * Y))));
+  if (canvas.width !== W || canvas.height !== Y) { renderer.setPixelRatio(1); renderer.setSize(W, Y, false); } post.setSize(W, Y, ss, q.aa);
   // 把要看的东西放进上下控件之间的空当里
-  camera.aspect = w / h; const t = Math.tan(camera.fov * Math.PI / 360), va = VA.on, lev = va && VA.tab === 'levers', lk = lookN, top = va ? (h < 480 ? 40 : 104) : 16, side = va && w >= 700 && w > h * 1.25 ? $('card').offsetWidth + 24 : 0, bot = side ? 16 : va ? $('card').offsetHeight + 14 : $('hud').offsetHeight * .8, ch = lev ? 6.2 : 10.6 + (lk > 3 ? 1.1 : 0), cw = lev ? 3.9 : 7.9 + (lk > 2 ? .5 : 0), cy = lev ? 2.6 : 4.3 + (lk > 3 ? .5 : 0), H = Math.max(ch / Math.max(.3, (h - top - bot) / h), cw / (camera.aspect * (1 - side / w)));
-  camBase.off = (top - bot) / 2 / h * H; camBase.z = H / 2 / t + F; camBase.ty = cy + camBase.off; camBase.y = camBase.ty + (lev ? 1.1 : .7); camBase.x = (lev ? 0 : .42) + side / 2 / h * H; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camera.updateProjectionMatrix();
+  camera.aspect = w / h; const t = Math.tan(camera.fov * Math.PI / 360), va = VA.on, lev = va && VA.tab === 'levers', lk = lookN, wide = w > h * 1.25, top = va ? (h < 480 ? 40 : 104) : wide ? 4 : 14, side = va && w >= 700 && wide ? $('card').offsetWidth + 24 : 0, bot = side ? 16 : va ? $('card').offsetHeight + 14 : wide ? 0 : $('hud').offsetHeight * .85, ch = lev ? 6.2 : (va ? 10.6 : wide ? 8.8 : 9.4) + (lk > 3 ? 1.1 : 0), cw = lev ? 3.9 : va ? 7.9 + (lk > 2 ? .5 : 0) : 6.65, cy = lev ? 2.6 : (va ? 4.3 : wide ? 4.75 : 4.45) + (lk > 3 ? .5 : 0), H = Math.max(ch / Math.max(.3, (h - top - bot) / h), cw / (camera.aspect * (1 - side / w)));
+  camBase.off = (top - bot) / 2 / h * H; camBase.z = H / 2 / t + F; camBase.ty = cy + camBase.off; camBase.y = camBase.ty + (lev ? 1.1 : .7); camBase.x = (lev ? 0 : va || wide ? .42 : .63) + side / 2 / h * H; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camBase.k = Math.min(1, H * camera.aspect / 7.7, H / 11); camera.updateProjectionMatrix();
 }
-const ro = new ResizeObserver(resize); ro.observe(stage); resize();
+const ro = new ResizeObserver(es => { const b = es[0].devicePixelContentBoxSize?.[0]; if (b) dev = [b.inlineSize, b.blockSize]; resize(); }); try { ro.observe(canvas, { box: 'device-pixel-content-box' }); } catch { ro.observe(canvas); } addEventListener('resize', resize); resize();
 
 /* ---------- 赔率表里的符号缩图：直接用同一批模型渲染 ---------- */
 function thumbs() {
@@ -556,7 +563,7 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if ((L.drag || VIEW.drag) && e.pointerId !== grab) return;
   const r = box; px.tx = (e.clientX - r.left) / r.width * 2 - 1; px.ty = 1 - (e.clientY - r.top) / r.height * 2;
-  if (VIEW.drag) { const g = VIEW.drag, dx = e.clientX - g.x, dy = e.clientY - g.y; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); if (g.swipe) VA.dx = dx; else if (g.bird) { g.s += Math.abs(e.clientX - g.lx); g.lx = e.clientX; if (g.s > 26) petBird(); } else if (g.moved > 7) { VIEW.dy = g.dy + dx / Math.min(r.width, 700) * 2.1; VIEW.dp = g.dp + dy / r.height * 1.1; canvas.style.cursor = 'grabbing'; } }
+  if (VIEW.drag) { const g = VIEW.drag, dx = e.clientX - g.x, dy = e.clientY - g.y; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); if (g.swipe) VA.dx = dx; else if (g.bird) { g.s += Math.abs(e.clientX - g.lx); g.lx = e.clientX; if (g.s > 26) petBird(); } else if (g.moved > 7) { VIEW.dy = g.dy + dx / Math.min(r.width, 700) * 2.4; VIEW.dp = g.dp + dy / r.height * 1.1; canvas.style.cursor = 'grabbing'; } }
   else if (L.drag) { const k = (e.clientY - L.y) / (r.height * .2); L.moved = Math.max(L.moved, Math.abs(e.clientY - L.y)); if (!L.snap) { L.goal = AMAX * .72 * clamp(k) ** LV[LN()].feel.curve; if (k > .78) { L.snap = true; if (!L.fired) { L.fired = true; if (vBusy) return; if (!VA.on) play(); else if (VA.tab === 'skins') trial(); } } } }
   else if (e.pointerType === 'mouse') canvas.style.cursor = pick(e) ? 'pointer' : '';
 });
@@ -579,17 +586,6 @@ function setTab(t) { let i = 0, n = 0; for (const b of $('tabs').querySelectorAl
 $('power').addEventListener('click', () => { unlock(); const n = M.skill(S.lv, 'power'); if (S.energy < n) { sfx.click(); hint(`再转 ${n - S.energy} 把就能发威`); return; } S.armed = !S.armed; if (S.armed) { cheer(1); sfx.heat(3); } save(); ui(); if (S.armed) hint('准备好了，拉下摇杆就发威'); });
 $('shop').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b && !b.disabled) buySkill(b.dataset.k); });
 
-/* 体感开关 */
-const hasTouch = matchMedia('(pointer:coarse)').matches; $('tilt').hidden = !hasTouch; let tiltBusy = false;
-async function enableTilt(quiet) {
-  if (tiltBusy) return; tiltBusy = true; S.tilt = true; save(); const r = await tiltStart(); tiltBusy = false;
-  if (r === 'ok') hint('体感已打开，扭动手机试试'); else if (r === 'again') { if (!quiet) hint('再点一次“体感”就好'); }
-  else { S.tilt = false; save(); if (!quiet) hint('这里读不到手机姿态，请用 Safari 或 Chrome 打开。也可以用手指拖着机台转', false, 7000); } ui();
-}
-$('tilt').addEventListener('click', () => { unlock(); sfx.click(); if (tilt.on) { tiltOff(); S.tilt = false; save(); ui(); } else enableTilt(); });
-// 上次开过就自动接上：iOS 要求有一次点击才肯给数据，所以等第一次触摸
-if (S.tilt && hasTouch) tiltReady.then(() => { if (tiltGranted()) addEventListener('click', e => { if (!tilt.on && !e.target.closest?.('#tilt')) enableTilt(true); }, { once: true }); });
-addEventListener('orientationchange', recenter);
 document.addEventListener('visibilitychange', () => suspend(document.hidden)); addEventListener('pageshow', () => suspend(document.hidden)); addEventListener('focus', () => { if (audioInfo().state !== 'running') suspend(document.hidden); });
 let lastTouch = performance.now(); for (const n of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(n, e => { lastTouch = performance.now(); if (e.isTrusted) unlock(); }, { capture: true, passive: true });
 // 双击放大：按钮靠样式里的 touch-action，其余地方连点第二下时拦掉
@@ -686,21 +682,18 @@ function warmUp() {
   scene.traverse(o => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; }); SP.o.geometry.instanceCount = 1; coinMesh.count = 1; for (let i = 0; i < 2; i++) { key.shadow.needsUpdate = true; post.render(); } // 影子的着色器要到第二遍才定型
   for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } rig.remove(all); coinMesh.count = 0; SP.o.geometry.instanceCount = 0; key.shadow.needsUpdate = true;
 }
-warmUp(); await progress(100);
+warmUp();
+// 量一量显卡：每档真画几帧，等它画完再看表。选中的档位这次就不再变
+const TK = () => `${devicePixelRatio}:${Math.round(canvas.width * canvas.height / 4e5)}`;
+function bench() {
+  const gl = renderer.getContext(), one = new Uint8Array(4), draw = n => { const t = performance.now(); for (let i = 0; i < n; i++) { post.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); } return (performance.now() - t) / n; };
+  let old = null; try { old = JSON.parse(localStorage.getItem(TKEY)); } catch { /* 隐私模式 */ } const all = TIERS(), best = old && old.k === TK() ? old.t : all.length - 1;
+  for (tier = 0; tier < all.length; tier++) { if (tier >= best) break; resize(); if (draw(1) > 150 && draw(1) > 150) { tier = best; break; } draw(1); if (draw(5) <= (all[tier + 1].lim || 11)) break; }
+  resize(); try { localStorage.setItem(TKEY, JSON.stringify({ k: TK(), t: tier })); } catch { /* 隐私模式 */ }
+}
+if (!navigator.webdriver) bench(); await progress(100);
 $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 750);
 let prev = 0;
-/* 自动调画质：经常赶不上刷新就小步降分辨率。连降三步还没变快，说明是系统锁帧
-   （iOS 省电模式会锁在 30 帧），恢复原来的清晰度。结果记两天，下次打开不用重新试。 */
-const tune = { n: -40, sum: 0, base: 0, from: scale, step: 0, off: !!seen?.off };
-const keep = () => { try { localStorage.setItem(TKEY, JSON.stringify({ v: 1, s: scale, off: tune.off, t: Date.now() })); } catch { /* 隐私模式 */ } };
-function autoTune(ms) {
-  if (tune.off || document.hidden || ms > 400) return; if (++tune.n <= 0) return; tune.sum += ms; if (tune.n < 50) return;
-  const avg = tune.sum / tune.n; tune.n = -8; tune.sum = 0;
-  if (tune.step && avg < tune.base * .9) { tune.step = 0; tune.from = scale; keep(); } // 有效果，从这里重新算起
-  if (avg < 20) { if (scale !== tune.from) { tune.from = scale; keep(); } tune.step = 0; return; }
-  if (tune.step >= 3 || quality <= FLOOR + .01) { if (tune.step) { scale = tune.from; resize(); } tune.off = true; keep(); return; }
-  if (!tune.step) { tune.base = avg; tune.from = scale; } tune.step++; scale *= .87; resize();
-}
 /* 帧间隔对齐到屏幕刷新节拍：浏览器给的时间戳有一两毫秒的抖动，直接拿来算位移，匀速转动会显得一顿一顿 */
 const beat = { a: [], ref: 0 };
 function pace(ms) {
@@ -712,10 +705,10 @@ function loop(t) {
   requestAnimationFrame(loop);
   if (panel() && !busy && performance.now() > awake) { prev = t; return; } // 面板盖着就不画
   // 手机放着十几秒没人碰，才隔帧画省电；一碰就恢复满帧
-  const lazy = LITE && !busy && phase === 'idle' && !tilt.on && performance.now() - lastTouch > 15000;
+  const lazy = LITE && !busy && phase === 'idle' && performance.now() - lastTouch > 15000;
   if (lazy && !VA.on && ++nf % 2 && t - prev < 25) return;
-  const ms = t - prev; prev = t; update(Math.min(.05, (lazy ? ms : pace(ms)) / 1000 || .016)); post.render(); if (!lazy && ms > 0) autoTune(ms);
+  const ms = t - prev; prev = t; update(Math.min(.05, (lazy ? ms : pace(ms)) / 1000 || .016)); post.render(); 
 }
 topUp(); Save.connect({ adopted: () => { refresh(); hint('已接上你的云端进度'); }, state: showSave, idle: () => until(() => !busy) });
-if (navigator.webdriver) window.__slot = { pt: n => { const o = { arm: hitArm, reel: hitReel, btn: hitBtn, bird: hitBird }[n], p = new THREE.Vector3(); camera.updateMatrixWorld(); o.updateWorldMatrix(true, false); o.localToWorld(p.set(0, n === 'arm' ? .8 : 0, 0)).project(camera); return [(p.x + 1) / 2 * box.width, (1 - p.y) / 2 * box.height]; }, run: () => requestAnimationFrame(loop), Save, post, scene, tilt, VIEW, coins, autoTune, q: () => ({ quality, w: canvas.width, h: canvas.height }), S, FX, reels, press, play, trial, openVault, closeVault, vaultTab, vaultPick, vaultAct, VA, poke, petBird, topUp, bird, foil, update, render: () => post.render(), audioInfo, strike, wake, setTab, panel, bolt, SP, L, setLever, feather: () => plumeObj.visible, force: s => force = Array.isArray(s) ? { stops: s } : s, buySkin, buySkill, UP, state: () => ({ phase, busy, inFree, T, winShown, credit: S.credit, heat: S.heat }), M, renderer };
+if (navigator.webdriver) window.__slot = { pt: n => { const o = { arm: hitArm, reel: hitReel, btn: hitBtn, bird: hitBird }[n], p = new THREE.Vector3(); camera.updateMatrixWorld(); o.updateWorldMatrix(true, false); o.localToWorld(p.set(0, n === 'arm' ? .8 : 0, 0)).project(camera); return [(p.x + 1) / 2 * box.width, (1 - p.y) / 2 * box.height]; }, run: () => requestAnimationFrame(loop), Save, post, scene, VIEW, coins, bench, setTier: t => { tier = t; resize(); }, q: () => ({ tier, ss: post.rt.width / canvas.width, aa: post.rt.samples, dev, w: canvas.width, h: canvas.height }), S, FX, reels, press, play, trial, openVault, closeVault, vaultTab, vaultPick, vaultAct, VA, poke, petBird, topUp, bird, foil, update, render: () => post.render(), audioInfo, strike, wake, setTab, panel, bolt, SP, L, setLever, feather: () => plumeObj.visible, force: s => force = Array.isArray(s) ? { stops: s } : s, buySkin, buySkill, UP, state: () => ({ phase, busy, inFree, T, winShown, credit: S.credit, heat: S.heat }), M, renderer };
 else requestAnimationFrame(loop);
