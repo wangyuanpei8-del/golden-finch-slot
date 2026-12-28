@@ -9,8 +9,10 @@ import { hookShadow, weld } from './gpu.js';
 const V2 = (x, y) => new THREE.Vector2(x, y), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // 手机走精简路线：少切面、不用清漆层，画面差别很小，但省下大半开销
 export { std, phys, mesh, group, ball, lathe, tube, ext, gemOf };
-export const LITE = matchMedia('(pointer:coarse)').matches;
-const seg = n => LITE ? Math.max(8, Math.round(n * .62)) : n;
+export const TOUCH = matchMedia('(pointer:coarse)').matches;
+// 电脑也走这条路线：很多笔记本是集成显卡，清漆层要多算两遍反射，肉眼几乎看不出
+export const LITE = true;
+const seg = n => Math.max(8, Math.round(n * (TOUCH ? .62 : .8)));
 const phys = o => { if (!LITE) return new THREE.MeshPhysicalMaterial(o); const { clearcoat, clearcoatRoughness, iridescence, iridescenceIOR, sheen, sheenRoughness, sheenColor, ...r } = o; if (clearcoat) r.roughness = Math.max(.08, (r.roughness ?? .4) * .6); return new THREE.MeshStandardMaterial(r); };
 const std = o => new THREE.MeshStandardMaterial(o);
 
@@ -384,6 +386,8 @@ export function reelTexture() {
   });
 }
 export const coinGeometry = () => { const g = lathe([[0, .012], [.115, .012], [.125, .022], [.155, .022], [.165, .01], [.165, -.01], [.155, -.022], [.125, -.022], [.115, -.012], [0, -.012]], 24); return g; };
+// 盘里会堆两百多枚，每枚都要省
+export const smallCoin = () => lathe([[0, .013], [.14, .02], [.165, 0], [.14, -.02], [0, -.013]], 20);
 
 /* ---------- 场景 ---------- */
 export function buildRoom() {
