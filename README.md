@@ -53,4 +53,4 @@ python3 -m http.server 8000
 ## 第三方
 
 - [Three.js](https://threejs.org) 0.180.0，MIT 许可，放在 `vendor/three/`
-- 字体：ZCOOL XiaoWei、Ma Shan Zheng、Limelight、Abril Fatface，均为 SIL OFL 1.1 许可
+- 字体：Noto Sans SC、Outfit、Ma Shan Zheng、Abril Fatface，均为 SIL OFL 1.1 许可

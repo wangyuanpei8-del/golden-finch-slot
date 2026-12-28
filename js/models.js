@@ -31,7 +31,7 @@ export const MAT = {
   grape: phys({ color: 0x5b1391, roughness: .28, clearcoat: .7, clearcoatRoughness: .12 }),
   rind: phys({ color: 0x0c6b26, roughness: .3, clearcoat: 1 }),
   pith: std({ color: 0xe9f5c8, roughness: .6 }),
-  flesh: phys({ color: 0xf0263a, roughness: .35, clearcoat: .8, clearcoatRoughness: .2 }),
+  flesh: phys({ color: 0xf0263a, roughness: .6, clearcoat: .12, clearcoatRoughness: .5 }),
   gemLight: phys({ color: 0xd6f6ff, metalness: .35, roughness: .04, emissive: 0x3fb4ff, emissiveIntensity: .25, envMapIntensity: 2.4 }),
   gem: phys({ color: 0x4cc0ff, metalness: .45, roughness: .04, emissive: 0x0a7cff, emissiveIntensity: .25, envMapIntensity: 2.4 }),
   gemDeep: phys({ color: 0x1667d8, metalness: .5, roughness: .04, emissive: 0x0430a0, emissiveIntensity: .3, envMapIntensity: 2.4 }),
@@ -127,7 +127,7 @@ export function canvasTex(w, h, draw) {
 function plaque(txt) {
   const t = canvasTex(256, 96, (x, w, h) => {
     x.fillStyle = '#8f0716'; x.fillRect(0, 0, w, h);
-    x.fillStyle = '#ffe9b8'; x.font = '70px "Finch Text",serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, w / 2, h / 2 + 2);
+    x.fillStyle = '#ffe9b8'; x.font = '700 70px "Finch Text",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, w / 2, h / 2 + 2);
   });
   return group(mesh(new RoundedBoxGeometry(.66, .28, .1, 3, .04), MAT.gold, [0, 0, 0]),
     mesh(new THREE.PlaneGeometry(.58, .21), std({ map: t, roughness: .35 }), [0, 0, .056]));
@@ -224,7 +224,7 @@ const BUILD = {
     o.position.y = .04; o.rotation.set(.22, .39, 0); return group(o);
   },
   seven() {
-    const t = text3d('7', 1.12, { front: MAT.ruby, back: MAT.gold, depth: .15, outline: .055, bevel: .03 }); t.position.set(0, -.4, -.05); return group(t);
+    const t = text3d('Ⅶ', 1.12, { front: MAT.ruby, back: MAT.gold, depth: .15, outline: .055, bevel: .03 }); t.position.set(0, -.4, -.05); return group(t);
   },
   bird() {
     const b = makeBird(); b.scale.setScalar(.6); b.position.set(0, -.36, -.06); b.rotation.y = -.3;
@@ -338,8 +338,8 @@ export function buildMachine() {
     const st = { v: '0' };
     const tex = canvasTex(640, 220, (c, w, h) => {
       const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1a0508'); g.addColorStop(1, '#2c090c'); c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#d98a5a'; c.font = '58px "Finch Text",serif'; c.textAlign = 'center'; c.fillText(label, w / 2, 62);
-      c.fillStyle = '#ffe2a6'; let f = 138; do c.font = `${f -= 6}px "Finch Num",serif`; while (c.measureText(st.v).width > w - 50); c.textBaseline = 'middle'; c.fillText(st.v, w / 2, 148); c.textBaseline = 'alphabetic';
+      c.fillStyle = '#f0b27a'; c.font = '700 58px "Finch Text",sans-serif'; c.textAlign = 'center'; c.fillText(label, w / 2, 62);
+      c.fillStyle = '#ffe2a6'; let f = 138; do c.font = `${f -= 6}px "Finch Num",sans-serif`; while (c.measureText(st.v).width > w - 50); c.textBaseline = 'middle'; c.fillText(st.v, w / 2, 148); c.textBaseline = 'alphabetic';
     });
     const g = group(mesh(new RoundedBoxGeometry(1.86, .72, .1, 4, .05), MAT.gold), mesh(new THREE.PlaneGeometry(1.72, .59), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.25, 1.25, 1.25) }), [0, 0, .052]));
     g.position.set(x, 0, .02); slope.add(g); return { set(v) { v = String(v); if (v !== st.v) { st.v = v; tex.redraw(); } } };
@@ -358,8 +358,9 @@ export function buildMachine() {
   // 底座
   add(mesh(new RoundedBoxGeometry(6.0, .16, 6.9, 4, .06), MAT.brass, [0, -.1, F - 1.7]), mesh(new RoundedBoxGeometry(6.4, .16, 7.3, 4, .06), MAT.ink, [0, -.24, F - 1.65]));
   // 拉杆
-  add(mesh(new THREE.CylinderGeometry(.42, .5, .3, 40), MAT.brass, [W + .16, 3.0, .5], [0, 0, -Math.PI / 2]), mesh(new THREE.CylinderGeometry(.3, .3, .5, 40), MAT.gold, [W + .24, 3.0, .5], [0, 0, -Math.PI / 2]));
-  for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; add(ball(.045, MAT.gold, [W + .33, 3 + Math.sin(a) * .37, .5 + Math.cos(a) * .37], null, 12)); }
+  const seat = r => { const g = group(mesh(new THREE.CylinderGeometry(.42, .5, .3, 40), MAT.brass, [.16, 0, 0], [0, 0, -Math.PI / 2]), mesh(new THREE.CylinderGeometry(.3, .3, .5, 40), MAT.gold, [.24, 0, 0], [0, 0, -Math.PI / 2])); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; g.add(ball(.045, MAT.gold, [.33, Math.sin(a) * .37, Math.cos(a) * .37], null, 12)); } g.rotation.y = r; return bake(group(g), true); };
+  parts.seatSide = seat(0); parts.seatSide.position.set(W, 3, .5); // 横屏：装在机身右侧
+  parts.seatFront = seat(-Math.PI / 2); parts.seatFront.scale.set(.82, .82, .7); parts.seatFront.position.set(2.58, 3, F); m.add(parts.seatSide, parts.seatFront); // 竖屏：装在正面右柱上，机台才能居中又放得大
   const arm = new THREE.Group(); arm.position.set(W + .62, 3.0, .5);
   arm.add(bake(group(ball(.2, MAT.gold), mesh(new THREE.CylinderGeometry(.055, .085, 1.9, 20), MAT.brass, [0, .95, 0]), mesh(new THREE.CylinderGeometry(.11, .11, .1, 24), MAT.gold, [0, 1.72, 0]), mesh(new THREE.CylinderGeometry(.12, .085, .1, 24), MAT.gold, [0, .28, 0]), ball(.3, MAT.ruby, [0, 2.05, 0], null, 40))));
   parts.arm = arm; m.add(arm);

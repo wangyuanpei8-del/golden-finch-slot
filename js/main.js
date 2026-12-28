@@ -72,7 +72,7 @@ const haloMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
   fragmentShader: 'varying vec2 u;uniform float k,t;void main(){float r=length(u),a=atan(u.y,u.x);float g=exp(-r*r*4.5)+.35*exp(-r*r*3.)*(.5+.5*sin(a*12.+t*2.5));gl_FragColor=vec4(vec3(1.7,.95,.3)*g*k*smoothstep(1.,.6,r),1.);}' });
 function streakTex(r) {
   const w = 128, s = 128, h = s * N, a = document.createElement('canvas'), b = document.createElement('canvas'); a.width = b.width = w; a.height = b.height = h; const x = a.getContext('2d'), y = b.getContext('2d');
-  x.fillStyle = '#f7e8c6'; x.fillRect(0, 0, w, h); for (let i = 0; i < N; i++) x.drawImage(thumbC[M.STRIPS[r][(i * 5 + r) % 32]], 0, i * s, w, s);
+  x.fillStyle = '#f7e8c6'; x.fillRect(0, 0, w, h); for (let i = 0; i < N; i++) x.drawImage(thumbC[M.STRIPS[r][(i * 5 + r) % 32]], -w * .09, (i - .09) * s, w * 1.18, s * 1.18);
   for (let i = 0; i < 40; i++) { const o = Math.round((i / 39 - .5) * s * 1.5); y.globalAlpha = 1 / (i + 1); for (const k of [-h, 0, h]) y.drawImage(a, 0, o + k); }
   const t = new THREE.CanvasTexture(b); t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping; return t;
 }
@@ -83,7 +83,7 @@ const reels = [0, 1, 2].map(r => {
   g.add(spin);
   const slots = Array.from({ length: 7 }, () => {
     const o = new THREE.Group(), model = new THREE.Group(), kinds = {};
-    for (const n of names) kinds[n] = symbolProto[n].clone(); // 用到哪个才挂上去
+    for (const n of names) { kinds[n] = symbolProto[n].clone(); kinds[n].traverse(o => o.receiveShadow = false); } // 窗框的硬影子不落在符号上； 用到哪个才挂上去
     const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), haloMat); halo.visible = false; halo.position.z = .1;
     o.add(model, halo); g.add(o); return { o, model, kinds, halo, idx: null, sym: null, pop: 0, popTo: 0, turn: 0 };
   });
@@ -95,6 +95,8 @@ const reels = [0, 1, 2].map(r => {
 { const show = [2, 9, 5]; reels.forEach((q, r) => q.p = show[r]); }
 
 const ovr = [new Map(), new Map(), new Map()], symAt = (r, i) => ovr[r].get(i) || M.at(r, i); // 羽毛和发威会临时改写某些格子
+// 每种符号按自己的外形放大到刚好填满一格
+const fit = {}; for (const n of names) { const b = new THREE.Box3().setFromObject(symbolProto[n]), w = b.max.x - b.min.x, h = b.max.y - b.min.y; fit[n] = { k: clamp(Math.min(1.17 / w, .96 / h), .92, 1.25), y: (b.max.y + b.min.y) / 2 }; }
 function updateReel(q, dt) {
   if (q.mode === 'spin') { q.v = damp(q.v, q.vmax, q.v < 0 ? 16 : 9, dt); q.p += q.v * dt; }
   else if (q.mode === 'land') {
@@ -118,8 +120,8 @@ function updateReel(q, dt) {
     s.idx = i; const a = (i - q.p) * DA; s.o.visible = Math.abs(a) < 1.15; if (!s.o.visible) continue;
     s.pop = damp(s.pop, s.popTo, s.popTo ? 15 : 9, dt); const k = s.pop, rr = R + .15;
     s.o.position.set(0, Math.sin(a) * (rr + k * .02), Math.cos(a) * rr + k * (F + .34 - zc - Math.cos(a) * rr)); s.o.rotation.x = -a * (1 - k);
-    const j = Math.sin(q.jolt * 26) * q.jolt * q.jolt * .16; s.model.scale.set((.92 + k * .2) * (1 - j * .6), (.92 + k * .2) * (1 + j), .92 + k * .2);
-    s.turn = s.popTo ? s.turn + dt * 3.4 : damp(s.turn, 0, 10, dt); s.model.rotation.y = Math.sin(s.turn) * .55 * k; s.model.rotation.z = Math.sin(s.turn * 2.1) * .07 * k; s.model.position.y = Math.abs(Math.sin(s.turn * 1.6)) * .06 * k;
+    const j = Math.sin(q.jolt * 26) * q.jolt * q.jolt * .16; const ft = fit[n], sz = ft.k * (1 + k * .16); s.model.scale.set(sz * (1 - j * .6), sz * (1 + j), Math.min(sz, 1.1));
+    s.turn = s.popTo ? s.turn + dt * 3.4 : damp(s.turn, 0, 10, dt); s.model.rotation.y = Math.sin(s.turn) * .55 * k; s.model.rotation.z = Math.sin(s.turn * 2.1) * .07 * k; s.model.position.y = Math.abs(Math.sin(s.turn * 1.6)) * .06 * k - ft.y * sz * .9;
     s.halo.visible = k > .02;
   }
 }
@@ -287,7 +289,14 @@ const buzz = p => { try { navigator.vibrate?.(p); } catch { /* 不支持就算�
 const shock = makeShock(), trail = makeTrail(), bolt = makeBolt(); const fxG = new THREE.Group(); fxG.add(shock.o, trail.o, bolt.o); machine.add(fxG); trail.o.position.set(...HUB);
 const hue = (V, k = 1) => { const m = Math.max(...V.spark); return V.spark.map(v => v / m * k); }; // 每款摇杆自己的光色
 const VA = { on: false, tab: 'levers', lever: S.lever, skin: S.look, x: 0, dx: 0, dolly: 0 }, LN = () => VA.on && VA.tab === 'levers' ? VA.lever : S.lever; // 现在手里握着哪根
-const tip = () => { const t = LV[LN()].tip, a = arm.rotation.x; return [HUB[0], HUB[1] + Math.cos(a) * t, HUB[2] + Math.sin(a) * t]; };
+const tip = () => { const t = reach(), a = arm.rotation.x; return [HUB[0], HUB[1] + Math.cos(a) * t, HUB[2] + Math.sin(a) * t]; };
+// 摇杆装在哪：竖屏装正面右柱，横屏装侧面
+let home = [3.37, 3, .5], armK = 1;
+function seatArm(front) {
+  P.seatFront.visible = front; P.seatSide.visible = !front; home = front ? [2.58, 3, F + .46] : [3.37, 3, .5]; armK = front ? .84 : 1;
+  P.arm.position.set(...home); P.arm.scale.setScalar(armK); if (arm === P.arm) { HUB.splice(0, 3, ...home); trail.o.position.set(...HUB); }
+}
+const reach = () => LV[LN()].tip * (arm === P.arm ? armK : 1);
 function wave(w, [x, y, z], V, size, d) { w.o.position.set(x, y, z); w.o.scale.setScalar(size); w.u.c.value.setRGB(...hue(V, 1.15)); w.o.visible = true; w.u.k.value = 0; const id = w.id = (w.id || 0) + 1; tween(d, k => { if (w.id === id) w.u.k.value = k; }).then(() => { if (w.id === id) w.o.visible = false; }); }
 function strike() { // 拉到底的那一下
   const V = LV[LN()], t = tip(), [x, y, z] = t; sfx.leverHit(LN()); buzz([35, 25, 70]); hit(.42, .03); FX.kickV += 2.4; FX.squashV -= 1.9; FX.ca = Math.max(FX.ca, .2 * calm); FX.pulse = Math.max(FX.pulse, .7); L.glow = L.flash = 1; winLight.color.setRGB(...hue(V)); L.at = [x, y, z + .9];
@@ -307,7 +316,7 @@ function updateLever(dt) {
   for (const m of LV[LN()].glow) m.emissiveIntensity = m.userData.base * (1 + L.a * 1.1 + L.glow * 1.8);
   const sh = LV[LN()].feel.shiver * (L.drag ? clamp(L.a * 3) : 0); arm.rotation.x = -.18 + L.a + Math.sin(real * 95) * sh; arm.rotation.z = Math.sin(real * 71) * sh + (VA.on ? 0 : clamp(VIEW.vy * .035, -.22, .22));
   // 光轨的尾巴慢半拍跟上，甩得越快拖得越长
-  L.tail = damp(L.tail, arm.rotation.x, 11, dt); { const w = Math.abs(arm.rotation.x - L.tail), V = LV[LN()], u = trail.u; trail.o.visible = w > .02; u.a0.value = L.tail; u.a1.value = arm.rotation.x; u.len.value = V.tip; u.k.value = clamp(w * 1.5) * (L.snap || L.drag || L.auto ? 1 : .45); u.c.value.setRGB(...hue(V, 2.6)); }
+  L.tail = damp(L.tail, arm.rotation.x, 11, dt); { const w = Math.abs(arm.rotation.x - L.tail), V = LV[LN()], u = trail.u; trail.o.visible = w > .02; u.a0.value = L.tail; u.a1.value = arm.rotation.x; u.len.value = reach(); u.k.value = clamp(w * 1.5) * (L.snap || L.drag || L.auto ? 1 : .45); u.c.value.setRGB(...hue(V, 2.6)); }
   btn = damp(btn, btnT, 30, dt); P.button.position.z = .12 - btn * .09;
 }
 function setLever(n) { LV[S.lever].o.visible = false; S.lever = n; LV[n].o.visible = true; L.auto = L.snap = true; save(); }
@@ -501,7 +510,7 @@ function update(dt0) {
   // 镜头
   px.x = damp(px.x, px.tx, 4, dt0); px.y = damp(px.y, px.ty, 4, dt0); const z = FX.zoomV, sh = FX.trauma ** 2 * calm, n = s => Math.sin(real * 47 * s + s * 9) * .6 + Math.sin(real * 83 * s) * .4;
   const dist = (camBase.z + VA.dolly * 9) * (1 - z * .24) * (1 + Math.abs(Math.sin(VIEW.yaw)) * .07), pc = VIEW.pitch > 0 ? VIEW.pitch : VIEW.pitch * .45, still = VIEW.drag ? 0 : 1;
-  camera.position.set(camBase.x - (VA.on ? 0 : Math.sin(VIEW.yaw) * 1.9 * calm) + px.x * 1.1 * still + n(1) * sh * .34, camBase.y + px.y * .5 * still + n(1.13) * sh * .34 - z * .35 + Math.sin(pc) * dist, dist * Math.cos(pc)); camera.lookAt(camBase.x * (1 - z) + n(.9) * sh * .1, camBase.ty * (1 - z) + (yc + camBase.off) * z + n(1.07) * sh * .1, 0); camera.rotation.z += n(.83) * sh * .022;
+  camera.position.set(camBase.x - (VA.on ? 0 : Math.sin(VIEW.yaw) * 1.9 * calm) + px.x * .6 * still + n(1) * sh * .34, camBase.y + px.y * .5 * still + n(1.13) * sh * .34 - z * .35 + Math.sin(pc) * dist, dist * Math.cos(pc)); camera.lookAt(camBase.x * (1 - z) + n(.9) * sh * .1, camBase.ty * (1 - z) + (yc + camBase.off) * z + n(1.07) * sh * .1, 0); camera.rotation.z += n(.83) * sh * .022;
   ov.position.set(camBase.x * .6, 4.7 + camBase.off * .5, F + 2.4); ov.lookAt(camera.position); ov.scale.setScalar(camBase.k); rays.rotation.z = T * .1;
   if (!$('bubble').hidden) { v3.set(0, 2.05, 0).applyMatrix4(B.matrixWorld).project(camera); $('bubble').style.transform = `translate(${((v3.x * .5 + .5) * box.width).toFixed(1)}px,${((.5 - v3.y * .5) * box.height).toFixed(1)}px)`; }
   // 滚轮模糊的屏幕区域
@@ -520,9 +529,10 @@ function resize() {
   const cap = Math.min(1, LITE ? 3 / pr : 1, Math.sqrt(MAXPX / (W * Y))); if (cap < 1) { W = Math.round(W * cap); Y = Math.round(Y * cap); } W = Math.max(1, W); Y = Math.max(1, Y);
   const q = TIERS()[Math.min(tier, TIERS().length - 1)], ss = Math.min(q.ss, Math.max(1, Math.sqrt(MAXPX / (W * Y))));
   if (canvas.width !== W || canvas.height !== Y) { renderer.setPixelRatio(1); renderer.setSize(W, Y, false); } post.setSize(W, Y, ss, q.aa);
+  if (seatArm.v !== (w <= h * 1.25)) seatArm(seatArm.v = w <= h * 1.25);
   // 把要看的东西放进上下控件之间的空当里
-  camera.aspect = w / h; const t = Math.tan(camera.fov * Math.PI / 360), va = VA.on, lev = va && VA.tab === 'levers', lk = lookN, wide = w > h * 1.25, top = va ? (h < 480 ? 40 : 104) : wide ? 4 : 14, side = va && w >= 700 && wide ? $('card').offsetWidth + 24 : 0, bot = side ? 16 : va ? $('card').offsetHeight + 14 : wide ? 0 : $('hud').offsetHeight * .85, ch = lev ? 6.2 : (va ? 10.6 : wide ? 8.8 : 9.4) + (lk > 3 ? 1.1 : 0), cw = lev ? 3.9 : va ? 7.9 + (lk > 2 ? .5 : 0) : 6.65, cy = lev ? 2.6 : (va ? 4.3 : wide ? 4.75 : 4.45) + (lk > 3 ? .5 : 0), H = Math.max(ch / Math.max(.3, (h - top - bot) / h), cw / (camera.aspect * (1 - side / w)));
-  camBase.off = (top - bot) / 2 / h * H; camBase.z = H / 2 / t + F; camBase.ty = cy + camBase.off; camBase.y = camBase.ty + (lev ? 1.1 : .7); camBase.x = (lev ? 0 : va || wide ? .42 : .63) + side / 2 / h * H; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camBase.k = Math.min(1, H * camera.aspect / 7.7, H / 11); camera.updateProjectionMatrix();
+  camera.aspect = w / h; const t = Math.tan(camera.fov * Math.PI / 360), va = VA.on, lev = va && VA.tab === 'levers', lk = lookN, wide = w > h * 1.25, top = va ? (h < 480 ? 40 : 104) : wide ? 4 : 14, side = va && w >= 700 && wide ? $('card').offsetWidth + 24 : 0, bot = side ? 16 : va ? $('card').offsetHeight + 14 : wide ? 0 : $('hud').offsetHeight * .85, ch = lev ? 6.2 : (va ? 10.6 : wide ? 8.8 : 9.4) + (lk > 3 ? 1.1 : 0), cw = lev ? 3.9 : va ? 7.9 + (lk > 2 ? .5 : 0) : wide ? 7.4 : 6.1, cy = lev ? 2.6 : (va ? 4.3 : wide ? 4.75 : 4.45) + (lk > 3 ? .5 : 0), H = Math.max(ch / Math.max(.3, (h - top - bot) / h), cw / (camera.aspect * (1 - side / w)));
+  camBase.off = (top - bot) / 2 / h * H; camBase.z = H / 2 / t + F; camBase.ty = cy + camBase.off; camBase.y = camBase.ty + (lev ? 1.1 : .7); camBase.x = side / 2 / h * H; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camBase.k = Math.min(1, H * camera.aspect / 7.7, H / 11); camera.updateProjectionMatrix();
 }
 const ro = new ResizeObserver(es => { const b = es[0].devicePixelContentBoxSize?.[0]; if (b) dev = [b.inlineSize, b.blockSize]; resize(); }); try { ro.observe(canvas, { box: 'device-pixel-content-box' }); } catch { ro.observe(canvas); } addEventListener('resize', resize); resize();
 
@@ -562,7 +572,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointermove', e => {
   if ((L.drag || VIEW.drag) && e.pointerId !== grab) return;
-  const r = box; px.tx = (e.clientX - r.left) / r.width * 2 - 1; px.ty = 1 - (e.clientY - r.top) / r.height * 2;
+  const r = box; if (e.pointerType === 'mouse') { px.tx = (e.clientX - r.left) / r.width * 2 - 1; px.ty = 1 - (e.clientY - r.top) / r.height * 2; } // 手指点过的地方不能让镜头一直歪着
   if (VIEW.drag) { const g = VIEW.drag, dx = e.clientX - g.x, dy = e.clientY - g.y; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); if (g.swipe) VA.dx = dx; else if (g.bird) { g.s += Math.abs(e.clientX - g.lx); g.lx = e.clientX; if (g.s > 26) petBird(); } else if (g.moved > 7) { VIEW.dy = g.dy + dx / Math.min(r.width, 700) * 2.4; VIEW.dp = g.dp + dy / r.height * 1.1; canvas.style.cursor = 'grabbing'; } }
   else if (L.drag) { const k = (e.clientY - L.y) / (r.height * .2); L.moved = Math.max(L.moved, Math.abs(e.clientY - L.y)); if (!L.snap) { L.goal = AMAX * .72 * clamp(k) ** LV[LN()].feel.curve; if (k > .78) { L.snap = true; if (!L.fired) { L.fired = true; if (vBusy) return; if (!VA.on) play(); else if (VA.tab === 'skins') trial(); } } } }
   else if (e.pointerType === 'mouse') canvas.style.cursor = pick(e) ? 'pointer' : '';
@@ -625,7 +635,7 @@ const veil = async f => { const v = $('veil'); v.classList.add('on'); await new 
 function vaultScene() { // 同一个场景，只切换谁看得见
   const on = VA.on, lev = on && VA.tab === 'levers'; machine.visible = coinMesh.visible = !lev; room.visible = !on; VT.root.visible = on; VT.stands.visible = lev; cones.forEach(c => c.visible = !on);
   arm.rotation.set(-.18, 0, 0); Object.assign(L, { a: 0, v: 0, drag: false, fired: false, auto: false, snap: false, notch: 0, goal: 0, tail: -.18, flash: 0 }); shock.o.visible = bolt.o.visible = trail.o.visible = false;
-  arm = lev ? VT.arms[VA.lever] : P.arm; arm.add(hitArm); HUB.splice(0, 3, ...(lev ? VT.hub : [3.37, 3, .5])); trail.o.position.set(...HUB); (lev ? rig : machine).add(fxG); VIEW.dy = VIEW.dp = 0; VA.x = (VA.lever - 1) * VT.GAP;
+  arm = lev ? VT.arms[VA.lever] : P.arm; arm.add(hitArm); HUB.splice(0, 3, ...(lev ? VT.hub : home)); trail.o.position.set(...HUB); (lev ? rig : machine).add(fxG); VIEW.dy = VIEW.dp = 0; VA.x = (VA.lever - 1) * VT.GAP;
   const n = on ? VA.skin : S.look; if (n !== lookN) { lookN = n; look = UP.show(n); for (let i = 2; i <= 5; i++) UP.pop(i, 1); setVoice(n); }
   $('vault').hidden = !on; $('hud').hidden = $('hint').hidden = on; $('bubble').hidden = true; if (on) renderVault(); resize(); if (lev) updateVault(.016); key.shadow.needsUpdate = true; bake.key = '';
 }
@@ -671,7 +681,7 @@ function renderShop() {
 
 /* ---------- 启动 ---------- */
 setSound(S.sound); setMusic(S.music); setHeat(S.heat); setFree(inFree); setVoice(lookN); ui();
-const refont = () => Promise.all(['40px "Finch Text"', '40px "Finch Num"'].map(f => document.fonts.load(f, '百搭免费赢得头奖0123'))).then(() => texts.forEach(t => t.redraw())).catch(() => {});
+const refont = () => Promise.all(['700 40px "Finch Text"', '700 40px "Finch Num"'].map(f => document.fonts.load(f, '百搭免费赢得头奖0123'))).then(() => texts.forEach(t => t.redraw())).catch(() => {});
 refont();
 /* 预热：把所有平时藏着的东西（大字、闪电、光圈、九种符号、糊滚筒）先真画一遍，
    着色器和贴图提前进显卡。以前是第一次出现时才编译，会卡一下。 */
