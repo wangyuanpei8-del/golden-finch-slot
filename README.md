@@ -2,6 +2,8 @@
 
 浏览器里直接玩的 3D 老虎机模拟器。机台、符号、金雀和摇杆都用代码建模，声音全部用 Web Audio 现场合成，没有外部素材。筹码是虚拟的，不涉及真钱。
 
+**在线玩：<https://wangyuanpei8-del.github.io/golden-finch-slot/>**
+
 ![金雀老虎机](thumb.jpg)
 
 ## 运行
