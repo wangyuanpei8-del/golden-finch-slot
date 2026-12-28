@@ -1,0 +1,584 @@
+import * as THREE from 'three';
+import * as M from './math.js';
+import { sfx, unlock, setSound, setMusic, setFree, setTense, suspend } from './audio.js';
+import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE } from './models.js';
+import { tilt, tiltStart, tiltOff, tiltGranted, recenter, ready as tiltReady } from './tilt.js';
+import * as Save from './save.js';
+import { buildLevers } from './levers.js';
+import { buildPost, buildEnv } from './post.js';
+
+const $ = id => document.getElementById(id), fmt = n => Math.round(n).toLocaleString('en-US');
+const { F, yc, R, zc, step: ST, N, pitch, rw } = DIM, DA = Math.PI * 2 / N;
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), rnd = (a, b) => a + Math.random() * (b - a);
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches ? .2 : 1;
+const nextFrame = () => new Promise(r => setTimeout(r, 0));
+
+/* ---------- 存档 ---------- */
+const S = Save.load(), save = Save.save;
+const bet = () => M.BETS[S.bet];
+
+/* ---------- 渲染器与场景 ---------- */
+const stage = $('stage'), canvas = $('gl');
+const progress = async p => { $('load').querySelector('i').style.setProperty('--p', p + '%'); await nextFrame(); };
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { $('load').querySelector('p').textContent = '这台设备的浏览器没有开启 WebGL，画面无法显示。换一个浏览器试试。'; throw e; }
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = LITE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, .5, 80);
+scene.background = new THREE.Color(0x120305); scene.fog = new THREE.Fog(0x1c0508, 26, 60);
+await progress(12);
+scene.environment = buildEnv(renderer); scene.environmentIntensity = .72;
+await progress(25);
+const names = Object.keys(M.SYM);
+for (const [i, n] of names.entries()) { buildSymbol(n); if (i % 3 === 2) await progress(25 + i * 3); }
+const thumbC = {}, leverPic = []; thumbs();
+await progress(58);
+const { root: machine, parts: P } = buildMachine();
+// 会跟着手机转的部分：机台、金币、火花都挂在 rig 上，灯光和房间不动，高光才会在黄铜上流动
+const rig = new THREE.Group(); scene.add(rig); rig.add(machine);
+const UP = buildUpgrades(P, machine); let look = UP.show(S.look);
+const LV = buildLevers(P.arm.children[0]); LV.forEach((v, i) => { if (v) { if (i > 1) { P.arm.add(v.o); v.o.scale.setScalar(1.2); v.tip *= 1.2; } v.o.visible = i === S.lever; } });
+leverThumbs();
+await progress(75);
+const { root: room, parts: RM } = buildRoom(); scene.add(room);
+await progress(85);
+
+const key = new THREE.SpotLight(0xffe2bd, 1200, 40, .42, .6, 2); key.position.set(-5, 14, 13); key.target.position.set(0, 3.2, 0);
+key.castShadow = true; key.shadow.mapSize.setScalar(LITE ? 1024 : 2048); key.shadow.bias = -.0003; key.shadow.normalBias = .03; key.shadow.camera.near = 8; key.shadow.camera.far = 30;
+const rimL = new THREE.SpotLight(0xff5a38, 700, 30, .7, .8, 2), rimR = new THREE.SpotLight(0x59d8c0, 420, 30, .7, .8, 2);
+rimL.position.set(-9, 7, -3.5); rimR.position.set(9, 8, -3.5); rimL.target.position.set(0, 4, 0); rimR.target.position.set(0, 4, 0);
+const back = new THREE.SpotLight(0xff9a60, 420, 30, .9, 1, 2); back.position.set(0, 1, -1.5); back.target.position.set(0, 9, -7);
+const reelLight = new THREE.PointLight(0xffe0b0, 3.2, 7, 2); reelLight.position.set(0, yc + .4, F + 2.6);
+const signLight = new THREE.PointLight(0xffd090, 9, 5, 2); signLight.position.set(0, 6.6, F + 2);
+const winLight = new THREE.PointLight(0xffb040, 0, 12, 2); winLight.position.set(0, yc, F + 2.6);
+if (LITE) key.shadow.autoUpdate = false;
+scene.add(key, key.target, rimL, rimL.target, rimR, rimR.target, reelLight, ...(LITE ? [] : [signLight]), winLight, new THREE.HemisphereLight(0xffd9b0, 0x2a0a0a, .35));
+
+// 幕布单独烤：只在颜色变化时重画一次
+const bake = { scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-23, 23, 11, -11, .1, 40), key: '' };
+bake.cam.position.set(0, 8, 12); bake.scene.environment = scene.environment; bake.scene.environmentIntensity = .72; bake.lights = [key, rimL, rimR, back].map(l => { const c = l.clone(); c.castShadow = false; c.target = l.target.clone(); bake.scene.add(c, c.target); return c; }); bake.scene.add(RM.bakeMesh, new THREE.HemisphereLight(0xffd9b0, 0x2a0a0a, .35));
+function bakeCurtain(tag) { if (tag === bake.key) return; bake.key = tag; [key, rimL, rimR, back].forEach((l, i) => bake.lights[i].color.copy(l.color)); const old = renderer.getRenderTarget(); renderer.setRenderTarget(RM.curtainMap); renderer.render(bake.scene, bake.cam); renderer.setRenderTarget(old); }
+
+/* ---------- 滚轮 ---------- */
+const reelTex = reelTexture(), drumGeo = new THREE.CylinderGeometry(R, R, rw, 96, 1, true), ringGeo = new THREE.TorusGeometry(R, .035, 10, 96);
+const drumMat = new THREE.MeshPhysicalMaterial({ map: reelTex, roughness: .4, clearcoat: .6, clearcoatRoughness: .2, emissive: 0xffd9a0, emissiveMap: reelTex, emissiveIntensity: .04 });
+{ // 圆柱贴图旋转 90 度，让格线横着走
+  const uv = drumGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
+}
+const haloMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 }, t: { value: 0 } },
+  vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'varying vec2 u;uniform float k,t;void main(){float r=length(u),a=atan(u.y,u.x);float g=exp(-r*r*4.5)+.35*exp(-r*r*3.)*(.5+.5*sin(a*12.+t*2.5));gl_FragColor=vec4(vec3(1.7,.95,.3)*g*k*smoothstep(1.,.6,r),1.);}' });
+function streakTex(r) {
+  const w = 128, s = 128, h = s * N, a = document.createElement('canvas'), b = document.createElement('canvas'); a.width = b.width = w; a.height = b.height = h; const x = a.getContext('2d'), y = b.getContext('2d');
+  x.fillStyle = '#f7e8c6'; x.fillRect(0, 0, w, h); for (let i = 0; i < N; i++) x.drawImage(thumbC[M.STRIPS[r][(i * 5 + r) % 32]], 0, i * s, w, s);
+  for (let i = 0; i < 40; i++) { const o = Math.round((i / 39 - .5) * s * 1.5); y.globalAlpha = 1 / (i + 1); for (const k of [-h, 0, h]) y.drawImage(a, 0, o + k); }
+  const t = new THREE.CanvasTexture(b); t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping; return t;
+}
+const reels = [0, 1, 2].map(r => {
+  const g = new THREE.Group(); g.position.set((r - 1) * pitch, yc, zc);
+  const drum = new THREE.Mesh(drumGeo, drumMat); drum.rotation.z = Math.PI / 2; drum.receiveShadow = true;
+  const spin = new THREE.Group(); spin.add(drum); for (const s of [-1, 1]) { const o = new THREE.Mesh(ringGeo, MAT.gold); o.rotation.y = Math.PI / 2; o.position.x = s * rw / 2; spin.add(o); }
+  g.add(spin);
+  const slots = Array.from({ length: 7 }, () => {
+    const o = new THREE.Group(), model = new THREE.Group(), kinds = {};
+    for (const n of names) kinds[n] = symbolProto[n].clone(); // 用到哪个才挂上去
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), haloMat); halo.visible = false; halo.position.z = .1;
+    o.add(model, halo); g.add(o); return { o, model, kinds, halo, idx: null, sym: null, pop: 0, popTo: 0, turn: 0 };
+  });
+  // 高速时换成一只贴着“糊掉的符号”的滚筒，又顺滑又省
+  const map = streakTex(r), fast = new THREE.Mesh(drumGeo, new THREE.MeshStandardMaterial({ map, roughness: .5, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .05 })); fast.rotation.z = Math.PI / 2; fast.scale.set(1 + .26 / R, .985, 1 + .26 / R); fast.visible = false; const fg = new THREE.Group(); fg.add(fast); g.add(fg);
+  machine.add(g);
+  return { fast, fg, r, g, spin, slots, p: M.rand(32), v: 0, mode: 'idle', target: 0, jolt: 0, last: 0, vmax: 21 };
+});
+{ const show = [2, 9, 5]; reels.forEach((q, r) => q.p = show[r]); }
+
+const ovr = [new Map(), new Map(), new Map()], symAt = (r, i) => ovr[r].get(i) || M.at(r, i); // 羽毛和发威会临时改写某些格子
+function updateReel(q, dt) {
+  if (q.mode === 'spin') { q.v = damp(q.v, q.vmax, q.v < 0 ? 16 : 9, dt); q.p += q.v * dt; }
+  else if (q.mode === 'land') {
+    const left = q.target - q.p, v = q.slow ? Math.max(2.4, Math.min(q.v, 1.9 * Math.sqrt(Math.max(left, 0)) + 1.6)) : q.v;
+    q.v = q.slow ? damp(q.v, v, 14, dt) : q.v; q.p += q.v * dt;
+    if (q.p >= q.target) { q.p = q.target; q.mode = 'settle'; q.x = 0; q.vx = q.slow ? 3.4 : 5.6; q.v = 0; q.onLand(); }
+  } else if (q.mode === 'settle') { // 砸停后的弹簧回弹
+    const h = dt / 3; for (let i = 0; i < 3; i++) { q.vx += (-720 * q.x - 21 * q.vx) * h; q.x += q.vx * h; }
+    q.p = q.target + q.x; if (Math.abs(q.x) < .0008 && Math.abs(q.vx) < .03) { q.p = q.target; q.mode = 'idle'; }
+  }
+  const c = Math.floor(q.p + .5);
+  if (c !== q.last) { if (q.slow && q.v > 1 && q.v < 13) sfx.tick(); q.last = c; }
+  q.jolt = Math.max(0, q.jolt - dt * 3.2);
+  q.spin.rotation.x = q.p * DA + DA / 2;
+  const fast = q.v > 13 && (q.mode === 'spin' || (q.mode === 'land' && q.target - q.p > 1.2)); q.fast.visible = fast; q.fg.rotation.x = q.spin.rotation.x;
+  if (fast) { for (const s of q.slots) s.o.visible = false; return; }
+  for (let i = c - 3; i <= c + 3; i++) {
+    const s = q.slots[((i % 7) + 7) % 7], n = symAt(q.r, i);
+    if (s.sym !== n) { if (s.sym) s.model.remove(s.kinds[s.sym]); s.model.add(s.kinds[n]); s.sym = n; }
+    s.idx = i; const a = (i - q.p) * DA; s.o.visible = Math.abs(a) < 1.15; if (!s.o.visible) continue;
+    s.pop = damp(s.pop, s.popTo, s.popTo ? 15 : 9, dt); const k = s.pop, rr = R + .15;
+    s.o.position.set(0, Math.sin(a) * (rr + k * .02), Math.cos(a) * rr + k * (F + .34 - zc - Math.cos(a) * rr)); s.o.rotation.x = -a * (1 - k);
+    const j = Math.sin(q.jolt * 26) * q.jolt * q.jolt * .16; s.model.scale.set((.92 + k * .2) * (1 - j * .6), (.92 + k * .2) * (1 + j), .92 + k * .2);
+    s.turn = s.popTo ? s.turn + dt * 3.4 : damp(s.turn, 0, 10, dt); s.model.rotation.y = Math.sin(s.turn) * .55 * k; s.model.rotation.z = Math.sin(s.turn * 2.1) * .07 * k; s.model.position.y = Math.abs(Math.sin(s.turn * 1.6)) * .06 * k;
+    s.halo.visible = k > .02;
+  }
+}
+const slotAt = (r, row) => { const q = reels[r], i = q.target + 1 - row; return q.slots[((i % 7) + 7) % 7]; };
+
+/* ---------- 中奖线光束 ---------- */
+const beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, k: { value: 0 } },
+  vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'varying vec2 u;uniform float t,k;void main(){float y=abs(u.y*2.-1.),c=exp(-y*y*30.)*2.4+exp(-y*y*5.)*.5;float p=.65+.6*pow(.5+.5*sin(u.x*16.-t*14.),4.);gl_FragColor=vec4(vec3(1.,.55,.16)*c*p*k,1.);}' });
+const beams = M.LINES.map(ln => {
+  const y = ln.map(r => yc + (1 - r) * .97), pts = [[-1.92, y[0]], [-pitch, y[0]], [0, y[1]], [pitch, y[2]], [1.92, y[2]]], pos = [], uv = [], ix = [];
+  pts.forEach(([x, yy], i) => { pos.push(x, yy - .16, F + .1, x, yy + .16, F + .1); uv.push(i / 4, 0, i / 4, 1); if (i) { const b = i * 2; ix.push(b - 2, b, b - 1, b, b + 1, b - 1); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
+  const o = new THREE.Mesh(g, beamMat); o.visible = false; o.renderOrder = 5; machine.add(o); return o;
+});
+
+/* ---------- 转动视角：体感 + 手指拖动 ---------- */
+const VIEW = { yaw: 0, pitch: 0, roll: 0, vy: 0, drag: null, dy: 0, dp: 0, slide: 0, jolt: 0, rest: 0, spin: 0 };
+function updateView(dt) {
+  const soft = (x, m) => m * Math.tanh(x / m), d = VIEW;
+  if (!d.drag) { d.dy = damp(d.dy, 0, 1.6, dt); d.dp = damp(d.dp, 0, 1.6, dt); }
+  const ty = soft(tilt.yaw * 1.7 + d.dy, .82), tp = soft(tilt.pitch * 1.2 + d.dp, .3), f = d.yaw;
+  d.yaw = damp(d.yaw, ty, 14, dt); d.pitch = damp(d.pitch, tp, 14, dt); d.roll = damp(d.roll, soft(tilt.roll * .5, .16), 10, dt); d.vy = damp(d.vy, (d.yaw - f) / Math.max(dt, .001), 12, dt);
+  d.slide = tilt.on ? soft(tilt.yaw - tilt.roll, .7) : 0;
+  // 用力晃：金币跳起来，金雀吓一跳
+  d.rest -= dt; if (tilt.shake > 13 && d.rest < 0) { d.rest = .5; d.jolt = clamp(tilt.shake / 32, .4, 1.2); FX.kickV += (d.yaw < 0 ? -1 : 1) * 1.2; FX.trauma = Math.min(1, FX.trauma + .3); bird.flap = 1; bird.hopV = 4; sfx.chirp(3); for (let i = 0; i < 5; i++) setTimeout(() => sfx.coin(1, rnd(-.6, .6)), i * 45); } tilt.shake = 0;
+  rig.rotation.set(0, d.yaw + d.spin, 0);
+}
+
+/* ---------- 金币 ---------- */
+const CN = LITE ? 260 : 420, coinMesh = new THREE.InstancedMesh(coinGeometry(), MAT.gold, CN); coinMesh.castShadow = true; coinMesh.receiveShadow = true; coinMesh.frustumCulled = false; coinMesh.count = 0; rig.add(coinMesh);
+const TZ = F + .92, TX = 1.93, TD = .66, GX = 26, GZ = 9, pile = new Float32Array(GX * GZ), coins = [], m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), eu = new THREE.Euler(), v3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+for (let i = 0; i < CN; i++) { coins.push({ on: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), e: new THREE.Euler(), w: new THREE.Vector3(), cell: -1 }); coinMesh.setMatrixAt(i, m4.makeScale(0, 0, 0)); }
+let coinI = 0, queue = [], lastRain = 0;
+const cellOf = (x, z) => clamp(Math.floor((x + TX) / (2 * TX) * GX), 0, GX - 1) + GX * clamp(Math.floor((z - TZ + TD) / (2 * TD) * GZ), 0, GZ - 1);
+function throwCoin(rain) {
+  const c = coins[coinI = (coinI + 1) % CN]; coinMesh.count = Math.max(coinMesh.count, coinI + 1); if (c.cell >= 0) { pile[c.cell] = Math.max(0, pile[c.cell] - .05); c.cell = -1; }
+  c.on = 1; c.rest = 0; c.in = !rain;
+  if (rain) { c.p.set(rnd(-2.2, 2.2), 7, F + rnd(-.2, .5)); c.v.set(c.p.x * rnd(.2, 1.3), rnd(4, 9), rnd(1.4, 5.5)); }
+  else { c.p.set(rnd(-.55, .55), rnd(.35, .62), F + .2); c.v.set(rnd(-2.6, 2.6), rnd(.8, 3), rnd(.8, 3.1)); }
+  c.e.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); c.w.set(rnd(-16, 16), rnd(-9, 9), rnd(-16, 16));
+}
+function pay(n, dur, rain = 0) { for (let i = 0; i < n; i++) queue.push([T + dur * i / n, 0]); for (let i = 0; i < rain; i++) queue.push([T + dur * .7 * i / rain, 1]); queue.sort((a, b) => a[0] - b[0]); }
+function updateCoins(dt) {
+  const G = VIEW.slide * 13, stir = Math.abs(G) > 2.2 ? Math.abs(G) * dt * .5 : 0; // 歪着拿，盘里的金币往低处滑
+  while (queue.length && queue[0][0] <= T) throwCoin(queue.shift()[1]);
+  let dirty = false;
+  coins.forEach((c, i) => {
+    if (c.on === 2 && c.cell >= 0 && (VIEW.jolt || (stir && Math.random() < stir && c.p.x * Math.sign(G) < TX * .9))) {
+      pile[c.cell] = Math.max(0, pile[c.cell] - .05); c.cell = -1; c.on = 1; c.rest = 0; const j = VIEW.jolt;
+      c.v.set(G * .16 + rnd(-1, 1) * (.2 + j * 1.6), .5 + j * rnd(1.5, 4.5), rnd(-1, 1) * (.15 + j)); c.w.set(rnd(-6, 6) * (j + .2), 0, rnd(-6, 6) * (j + .2)); if (!j && Math.random() < .1) sfx.coin(.35, clamp(c.p.x / 4, -1, 1));
+    }
+    if (c.on !== 1) return; dirty = true; const h = Math.min(dt, .03);
+    c.v.y -= 17 * h; c.v.x += G * h; c.p.addScaledVector(c.v, h); c.e.x += c.w.x * h; c.e.y += c.w.y * h; c.e.z += c.w.z * h;
+    const inX = Math.abs(c.p.x) < TX, inZ = Math.abs(c.p.z - TZ) < TD, inside = inX && inZ;
+    if (c.in && c.p.y < .42 && !inside) { if (!inX) { c.p.x = Math.sign(c.p.x) * TX * .995; c.v.x *= -.5; } if (!inZ) { c.p.z = TZ + Math.sign(c.p.z - TZ) * TD * .99; c.v.z *= -.45; } }
+    else c.in = inside;
+    if (!c.in && c.p.y < 1 && Math.abs(c.p.x) < 3 && c.p.z < F + 1.95 && c.p.z > F) { c.p.z += h * 3; }
+    const cell = cellOf(c.p.x, c.p.z), rad = Math.hypot(c.p.x, c.p.z - .2), ground = c.in ? .2 + Math.min(pile[cell], .7) : rad < 5.55 ? -.33 : -.9;
+    if (c.p.y < ground) {
+      c.p.y = ground; const e = -c.v.y; if (e > .9) sfx.coin(e / 6, clamp(c.p.x / 4, -1, 1));
+      c.v.y = e * .42; if (e < 1.1 && c.in && c.rest < 9) { // 堆高了就往低处滚
+        const cx = cell % GX, cz = Math.floor(cell / GX); let bx = 0, bz = 0, lo = pile[cell] - .06; for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cx + ax, z = cz + az; if (x < 0 || z < 0 || x >= GX || z >= GZ) continue; const h2 = pile[x + z * GX] + Math.random() * .01; if (h2 < lo) { lo = h2; bx = ax; bz = az; } }
+        if (bx || bz) { c.rest++; c.v.set(bx * 1.5 + rnd(-.3, .3), 1.2, bz * 1.5 + rnd(-.3, .3)); m4.compose(c.p, qt.setFromEuler(c.e), one); coinMesh.setMatrixAt(i, m4); return; }
+      }
+      c.v.x *= .66; c.v.z *= .66; c.w.multiplyScalar(.6);
+      if (e < 1.1) { c.on = 2; c.e.set(rnd(-.12, .12) + (c.in && pile[cell] > .08 ? rnd(-.35, .35) : 0), c.e.y, rnd(-.12, .12)); if (c.in) { c.cell = cell; pile[cell] += .05; } }
+    }
+    m4.compose(c.p, qt.setFromEuler(c.e), one); coinMesh.setMatrixAt(i, m4);
+  });
+  VIEW.jolt = 0;
+  if (dirty) coinMesh.instanceMatrix.needsUpdate = true;
+}
+
+/* ---------- 火花与浮尘 ---------- */
+const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffffff99'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const SN = 500, sp = new Float32Array(SN * 3), sc = new Float32Array(SN * 3), sparks = Array.from({ length: SN }, () => ({ l: 0 })), sg = new THREE.BufferGeometry();
+sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+const pts = new THREE.Points(sg, new THREE.PointsMaterial({ size: .13, map: dot, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pts.frustumCulled = false; rig.add(pts); let spI = 0;
+function burst(x, y, z, n, sp0, col = [3, 1.6, .5], life = .6) { for (let i = 0; i < n; i++) { const s = sparks[spI = (spI + 1) % SN], a = rnd(0, 6.283), u = rnd(-.4, 1), v = sp0 * rnd(.25, 1); Object.assign(s, { x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: u * v * .6, l: life * rnd(.4, 1), m: life, c: col }); } }
+function updateSparks(dt) { sparks.forEach((s, i) => { if (s.l <= 0) { sp[i * 3 + 1] = -99; return; } s.l -= dt; s.vy -= 7 * dt; const d = Math.exp(-2.2 * dt); s.vx *= d; s.vy *= d; s.vz *= d; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; sp.set([s.x, s.y, s.z], i * 3); const k = Math.max(0, s.l / s.m); sc.set([s.c[0] * k, s.c[1] * k * k, s.c[2] * k * k], i * 3); }); sg.attributes.position.needsUpdate = sg.attributes.color.needsUpdate = true; }
+const dg = new THREE.BufferGeometry(); { const a = []; for (let i = 0; i < 160; i++) a.push(rnd(-8, 8), rnd(0, 11), rnd(-4, 6)); dg.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); }
+const dust = new THREE.Points(dg, new THREE.PointsMaterial({ size: .045, map: dot, color: new THREE.Color(1, .75, .5), opacity: .5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(dust);
+const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { c: { value: new THREE.Color(1, .7, .42) }, k: { value: .11 } },
+  vertexShader: 'varying float h;varying vec3 n,v;void main(){h=uv.y;n=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}',
+  fragmentShader: 'varying float h;varying vec3 n,v;uniform vec3 c;uniform float k;void main(){gl_FragColor=vec4(c*k*pow(abs(dot(n,v)),2.5)*h*h,1.);}' });
+const cones = [-1, 1].map(s => { const o = new THREE.Mesh(new THREE.CylinderGeometry(.25, 3.2, 15, 48, 1, true), coneMat); o.geometry.translate(0, -7.5, 0); o.position.set(s * 6, 13.5, -2.4); o.rotation.z = -s * .42; scene.add(o); return o; });
+
+/* ---------- 砸屏大字 ---------- */
+const ov = new THREE.Group(); ov.visible = false; scene.add(ov);
+const rayMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, k: { value: 0 }, c: { value: new THREE.Color(1, .4, .08) } },
+  vertexShader: 'varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'varying vec2 u;uniform float t,k;uniform vec3 c;void main(){float r=length(u),a=atan(u.y,u.x);float s=smoothstep(-.25,.25,sin(a*11.+t*.7))*.7+smoothstep(-.1,.5,sin(a*7.-t*.45))*.4;float f=smoothstep(1.,.12,r);gl_FragColor=vec4(c*(s*f*.95+exp(-r*r*14.)*.35),f*k*.72);}' });
+const rays = new THREE.Mesh(new THREE.PlaneGeometry(15, 15), rayMat); rays.position.z = -.7; ov.add(rays);
+const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.7, .6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), ring = new THREE.Mesh(new THREE.TorusGeometry(1, .05, 10, 80), ringMat); ov.add(ring); ring.visible = false;
+const titles = {}, title = s => { if (!titles[s]) { const t = titles[s] = text3d(s, Math.min(1.75, 5.6 / s.length), { front: MAT.shout, back: MAT.wine, depth: .22, outline: .06, gap: .1 }); t.visible = false; ov.add(t); } return titles[s]; };
+const numG = new THREE.Group(); ov.add(numG); const pool = {}; let numShown = '';
+function setNum(n) {
+  const s = n === null ? '' : typeof n === 'string' ? n : fmt(n); if (s === numShown) return; numShown = s; numG.children.forEach(c => c.visible = false);
+  const used = {}, sz = Math.min(1.05, 5.6 / Math.max(1, s.length) / .7), list = [...s].map(ch => { const a = pool[ch] ||= []; const k = used[ch] = (used[ch] ?? -1) + 1; if (!a[k]) { a[k] = text3d(ch, 1, { front: MAT.shout, back: MAT.wine, depth: .2, outline: .05 }); numG.add(a[k]); } return a[k]; });
+  const W = list.reduce((a, o) => a + o.userData.w + .09, 0) * sz; let x = -W / 2; for (const o of list) { const w = (o.userData.w + .09) * sz; o.visible = true; o.scale.setScalar(sz); o.position.set(x + w / 2, 0, 0); x += w; }
+}
+let curTitle = null;
+async function slam(str, num, tier) {
+  if (curTitle) curTitle.visible = false; const t = curTitle = title(str); t.visible = true; setNum(null); numG.position.set(0, -1.35, 0); t.position.set(0, .1, 0); ov.visible = true; rayMat.uniforms.k.value = 0; ring.visible = false;
+  FX.dim = 1; sfx.whoosh();
+  await tween(.2, k => { const e = k * k * k; t.scale.setScalar(5 - 4 * e); t.position.z = 5 * (1 - e); t.rotation.z = (1 - e) * .5; });
+  sfx.boom(1 + tier * .15); hit(.8 + tier * .15, .11); FX.flash = .75 * calm; FX.ca = 1.6; ring.visible = true; burst(0, ov.position.y, ov.position.z + .3, 120, 9, [4, 1.8, .5], 1);
+  tween(.55, k => { ring.scale.setScalar(.5 + k * 7); ringMat.opacity = (1 - k) ** 2; rayMat.uniforms.k.value = Math.min(1, k * 3); }).then(() => ring.visible = false);
+  spring(t, .32); if (num !== null) setNum(num);
+}
+function spring(o, a, s0 = 1) { return tween(.55, k => { const e = Math.exp(-k * 6) * Math.sin(k * 26) * a; o.scale.set(s0 * (1 + e), s0 * (1 - e * .8), s0); }); }
+async function hideOv() { const t = curTitle; FX.dim = 0; await tween(.22, k => { const e = k * k; if (t) t.scale.setScalar(1 - e * .98); numG.scale.setScalar(1 - e * .98); rayMat.uniforms.k.value = 1 - k; }); ov.visible = false; if (t) t.visible = false; setNum(null); numG.scale.setScalar(1); }
+
+/* ---------- 时间：顿帧、等待、补间 ---------- */
+let T = 0, real = 0, freeze = 0; const waits = new Set(), tweens = new Set();
+const wait = s => new Promise(r => waits.add({ t: T + s, r }));
+const tween = (d, f) => new Promise(r => { tweens.add({ s: T, d, f, r }); f(0); });
+const FX = { trauma: 0, ca: 0, flash: 0, dim: 0, dimV: 0, zoom: 0, zoomV: 0, freeV: S.free ? 1 : 0, kick: 0, kickV: 0, squash: 0, squashV: 0, win: 0, pulse: 0 };
+const hit = (t, f = 0) => { FX.trauma = Math.min(1.3, FX.trauma + t); freeze = Math.max(freeze, f); };
+
+/* ---------- 金雀 ---------- */
+const B = P.bird, BU = B.userData, bird = { flap: 0, hop: 0, hopV: 0, look: 0, lookY: 0, tx: 0, ty: 0, next: 1, tense: 0, sad: 0 };
+function updateBird(dt) {
+  const b = bird; b.next -= dt; const spinning = reels.findIndex(q => q.mode === 'spin' || q.mode === 'land');
+  if (b.tense) { b.tx = .32; b.ty = .75; } else if (spinning >= 0) { b.tx = (spinning - 1) * .3; b.ty = .55; }
+  else if (b.next < 0) { b.next = rnd(.8, 2.8); b.tx = rnd(-.7, .7); b.ty = rnd(-.15, .35); if (Math.random() < .12) sfx.chirp(1); }
+  b.look = damp(b.look, b.tx, 11, dt); b.lookY = damp(b.lookY, b.ty + b.sad * .3, 11, dt); b.sad = damp(b.sad, 0, .9, dt); b.flap = damp(b.flap, 0, .9, dt);
+  b.hopV -= 26 * dt; b.hop += b.hopV * dt; if (b.hop < 0) { b.hop = 0; b.hopV = b.flap > .35 ? 3.2 : 0; }
+  const f = Math.sin(T * 34) * b.flap, br = Math.sin(T * 2.4) * .015, tr = b.tense ? Math.sin(T * 60) * .015 : 0;
+  BU.head.rotation.set(b.lookY, b.look + tr, b.look * .25 + Math.sin(T * 1.3) * .04); BU.head.position.y = 1.0 - b.sad * .1;
+  BU.wings.forEach((w, i) => { const s = i ? 1 : -1; w.rotation.z = s * (.1 + b.flap * 1.25 + f * .7 + (b.tense ? .12 : 0)); });
+  BU.tail.rotation.x = Math.sin(T * 3) * .06 + b.flap * .3 * Math.sin(T * 20);
+  const sq = br - clamp(b.hopV * .015, -.06, .08) * (b.hop > 0 ? 1 : 0); BU.body.scale.set(1 - sq * .6 + b.sad * .03, 1 + sq - b.sad * .05, 1); BU.body.position.x = tr; B.position.y = 7.39 + b.hop; B.rotation.y = b.look * .3 - VIEW.yaw * .45; B.rotation.z = -VIEW.roll * .9 - clamp(VIEW.vy * .09, -.3, .3); if (Math.abs(VIEW.vy) > 2.6) b.flap = Math.max(b.flap, .55); // 站不稳就往回找平衡
+}
+const cheer = k => { bird.flap = Math.max(bird.flap, k); bird.hopV = 2 + k * 2.6; sfx.chirp(1 + Math.round(k * 3)); };
+
+/* ---------- 拉杆 ---------- */
+const arm = P.arm, L = { a: 0, v: 0, drag: false, fired: false, notch: 0, auto: false, snap: false, goal: 0, glow: 0, cd: 0 }, AMAX = 1.45, HUB = [3.37, 3, .5]; let btnT = 0, btn = 0;
+const buzz = p => { try { navigator.vibrate?.(p); } catch { /* 不支持就算了 */ } };
+const lring = new THREE.Mesh(new THREE.TorusGeometry(1, .045, 8, 56), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); lring.visible = false; machine.add(lring);
+// 战锤的闪电：几条锯齿光带，每 40 毫秒换一次形状
+const BN = 5, BS = 9, bolt = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 3.4, 7), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })), bp = new Float32Array(BN * BS * 6);
+{ const ix = []; for (let b = 0; b < BN; b++) for (let i = 0; i < BS - 1; i++) { const k = (b * BS + i) * 2; ix.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } bolt.geometry.setAttribute('position', new THREE.BufferAttribute(bp, 3)); bolt.geometry.setIndex(ix); bolt.frustumCulled = false; bolt.visible = false; machine.add(bolt); }
+function zap(x, y, z) {
+  for (let b = 0; b < BN; b++) { const ex = x + rnd(-4.5, .5), ey = y + rnd(-1.5, 5), ez = z + rnd(-.2, .9); for (let i = 0; i < BS; i++) { const k = i / (BS - 1), j = Math.sin(k * Math.PI) * .42, w = .05 * (1 - k * .75), px0 = x + (ex - x) * k + rnd(-j, j), py0 = y + (ey - y) * k + rnd(-j, j), pz0 = z + (ez - z) * k; bp.set([px0 - w, py0 + w, pz0, px0 + w, py0 - w, pz0], (b * BS + i) * 6); } }
+  bolt.geometry.attributes.position.needsUpdate = true;
+}
+const tip = () => { const t = LV[S.lever].tip, a = arm.rotation.x; return [HUB[0], HUB[1] + Math.cos(a) * t, HUB[2] + Math.sin(a) * t]; };
+function strike() { // 拉到底的那一下
+  const V = LV[S.lever], [x, y, z] = tip(); sfx.leverHit(S.lever); buzz([35, 25, 70]); hit(.8, .085); FX.kickV += 2.6; FX.squashV -= 2.1; FX.ca = Math.max(FX.ca, .9 * calm); FX.flash = Math.max(FX.flash, .16 * calm); FX.pulse = 1; L.glow = 1;
+  burst(...HUB, 46, 8, V.spark, .7); burst(x, y, z, 34, 6, V.spark, .6); bird.hopV = 3.4; bird.flap = Math.max(bird.flap, .5);
+  lring.position.set(HUB[0], HUB[1], HUB[2] + .5); lring.material.color.setRGB(...V.spark); lring.visible = true; tween(.38, k => { lring.scale.setScalar(.3 + k * 2.6); lring.material.opacity = (1 - k) ** 2; }).then(() => lring.visible = false);
+  if (S.lever === 2) { let n = -1; bolt.visible = true; tween(.34, k => { const m = Math.floor(k * 8); if (m !== n) { n = m; zap(x, y, z); } bolt.material.opacity = (m % 2 ? .45 : 1) * (1 - k * .6); }).then(() => bolt.visible = false); }
+  if (S.lever === 5) for (let i = 1; i < 6; i++) wait(i * .05).then(() => burst(x - .3, y, z + .6, 22, 7, [5, 1.4 + i * .3, .3], .8));
+}
+function updateLever(dt) {
+  const was = L.a; L.glow = damp(L.glow, 0, 3.4, dt);
+  if (L.drag || L.auto) {
+    L.v = 0; L.a = L.snap ? Math.min(AMAX, L.a + dt * 13) : damp(L.a, L.goal, 38, dt); // 前半段有阻力，过了临界点猛地坠到底
+    if (L.snap && L.a >= AMAX * .97 && was < AMAX * .97) { strike(); if (L.auto) { L.auto = L.snap = false; } }
+  } else { const h = dt / 4; for (let i = 0; i < 4; i++) { L.v += (-230 * L.a - 7 * L.v) * h; L.a += L.v * h; if (L.a < 0 && L.v < 0) { if (L.v < -3) { sfx.leverBack(); hit(.16); FX.kickV -= .5; } L.a = 0; L.v *= -.3; } } } // 弹回去会磕一下
+  const n = Math.floor(L.a / .13); if (n > L.notch && L.a > was) { const k = L.a / AMAX; sfx.ratchet(k); buzz(8); FX.trauma = Math.max(FX.trauma, .12 + k * .16); burst(HUB[0], HUB[1] + .2, HUB[2] + .45, 4, 2.6, LV[S.lever].spark, .3); } L.notch = Math.max(0, n);
+  for (const m of LV[S.lever].glow) m.emissiveIntensity = m.userData.base * (1 + L.a * 1.1 + L.glow * 4);
+  arm.rotation.x = -.18 + L.a; btn = damp(btn, btnT, 30, dt); P.button.position.z = .12 - btn * .09;
+}
+function setLever(n) { LV[S.lever].o.visible = false; S.lever = n; LV[n].o.visible = true; L.auto = L.snap = true; sfx.click(); save(); }
+
+/* ---------- 界面 ---------- */
+let shownCredit = S.credit, busy = false, auto = false, slamReq = false, skip = false, winTotal = 0, winShown = 0, phase = 'idle', force = null;
+const ui = () => {
+  $('bet').textContent = fmt(bet()); $('less').disabled = busy || S.free > 0 || S.bet === 0; $('more').disabled = busy || S.free > 0 || S.bet >= M.maxBet(S.skin);
+  for (const [i, v] of [['auto', auto], ['turbo', S.turbo], ['sound', S.sound], ['music', S.music], ['tilt', tilt.on]]) $(i).setAttribute('aria-pressed', v);
+  uiPower(); shopBadge(); $('free').hidden = !inFree; $('free').firstChild.textContent = `免费旋转，还剩 ${S.free} 次`;
+};
+const uiPower = () => { const n = M.skill(S.lv, 'power'), b = $('power'), full = n && S.energy >= n; b.hidden = !n; if (!n) return; b.style.setProperty('--e', Math.min(1, S.energy / n) * 100 + '%'); b.dataset.on = S.armed ? 'armed' : full ? 'full' : ''; b.querySelector('small').textContent = S.armed ? '下把发动' : full ? '可发动' : `${S.energy}/${n}`; };
+const say = t => $('say').textContent = t; let hintT; const hint = (t, keep, ms = 3200) => { const h = $('hint'); h.firstElementChild.textContent = t; h.style.opacity = 1; clearTimeout(hintT); if (!keep) hintT = setTimeout(() => h.style.opacity = 0, ms); };
+const setHeat = h => { S.heat = h; for (const k in P.multi) P.multi[k].visible = +k === M.HEAT[h]; };
+let inFree = S.free > 0;
+
+/* ---------- 一局流程 ---------- */
+function press() { unlock(); if (phase === 'spin') { slamReq = true; return; } if (busy) { skip = true; return; } play(); }
+async function play() {
+  if (busy) return;
+  if (!inFree) {
+    if (S.credit < M.BETS[0]) { S.credit += 5000; cheer(1); pay(40, .8); hint('筹码见底了，金雀请你 5,000 筹码'); save(); return; }
+    let cut = false; while (bet() > S.credit) { S.bet--; cut = true; } if (cut) { hint('余额不够，押注已调低'); ui(); }
+  }
+  busy = true; $('hint').style.opacity = 0; if (!L.drag) { L.auto = L.snap = true; }
+  try {
+    let again; do { again = await round(); if (inFree || again) await wait(S.turbo ? .12 : .35); } while (inFree || (auto && S.credit >= bet()));
+    if (auto && S.credit < bet()) { auto = false; }
+  } finally { busy = false; phase = 'idle'; ui(); }
+}
+async function round() {
+  const free = inFree, B0 = bet(); slamReq = skip = false; winTotal = winShown = 0; FX.win = 0;
+  reels.forEach(q => q.slots.forEach(s => s.popTo = 0)); beams.forEach(b => b.visible = false);
+  const need = M.skill(S.lv, 'power'), armed = !free && S.armed && !!need && S.energy >= need;
+  if (free) S.free--; else { S.credit -= B0; S.jack += M.JACKPOT_STEP; S.energy = armed ? 0 : Math.min(need || 0, S.energy + 1); S.armed = false; }
+  // 结果在这里就定了，后面全是演出
+  const out = M.resolve({ lv: S.lv, losses: free ? 0 : S.losses, armed, ...(force || {}) }); force = null; const { ev } = out, heat0 = S.heat;
+  if (!free) S.losses = ev.pay ? 0 : S.losses + 1;
+  const heat = M.nextHeat(heat0, ev.pay, free, S.lv); let prize = Math.round(ev.pay * B0 / 5 * M.HEAT[heat] * (1 + M.skinBonus(S.skin))), jp = 0;
+  if (ev.jackpot) { jp = Math.floor(S.jack * B0); prize += jp; S.jack = M.JACKPOT_BASE; }
+  const creditBefore = S.credit, more = free ? M.FREE_RETRIGGER : M.FREE_SPINS + M.skill(S.lv, 'nest'); S.credit += prize; S.heat = heat; if (free) S.freeWon += prize;
+  if (ev.free) S.free += more; if (ev.free && !free) S.freeWon = 0; save(); S.heat = heat0; wildReel = armed;
+  shownTo = creditBefore; ui();
+  if (!free && !L.drag) { if (L.a < AMAX * .5 && !L.auto) { L.auto = L.snap = true; } await wait(S.turbo ? .08 : .16); }
+  if (out.pity) hint('保底到了，这把必中'); if (armed) { hint('金雀发威，中间整轮变百搭'); cheer(1); hit(.4, .05); sfx.fanfare(0); }
+  // 起转：先往回一顿再甩出去
+  phase = 'spin'; sfx.spinStart();
+  for (const q of reels) { q.mode = 'spin'; q.v = -5; q.slow = false; q.vmax = 21; if (!S.turbo) await wait(.05); }
+  await waitOr(S.turbo ? .18 : .7);
+  const sus = M.suspense(out.firstWin);
+  for (const q of reels) {
+    if (q.r === 2 && sus && !slamReq) await anticipate(q, sus);
+    land(q, out.first[q.r], q.slow ? 9 : 4); await until(() => q.mode === 'settle' || q.mode === 'idle');
+    if (q.r < 2) await waitOr(S.turbo ? .03 : slamReq ? .045 : .17);
+  }
+  sfx.spinStop(); phase = 'show'; bird.tense = 0; FX.zoom = 0; setTense(false);
+  await wait(.12);
+  if (out.respin) { // 好运再转：第三轮再来一次
+    const q = reels[2]; hint('好运再转，第三轮免费再来'); sfx.heat(2); cheer(.5); burst(pitch, yc, F + .4, 40, 5, [1, 2.4, 3.5], .7); await wait(.35);
+    slamReq = false; phase = 'spin'; sfx.spinStart(); Object.assign(q, { mode: 'spin', v: -5, slow: false, vmax: 21 }); await waitOr(S.turbo ? .2 : .6);
+    land(q, out.stops[2], 4); await until(() => q.mode === 'settle' || q.mode === 'idle'); sfx.spinStop(); phase = 'show'; await wait(.12);
+  }
+  if (out.feather) await throwFeather(...out.feather);
+  if (sus && !ev.pay && !ev.free) { sfx.near(); bird.sad = 1; }
+  if (!ev.free) reels.forEach(q => q.slots.forEach(s => s.popTo = 0));
+  if (!ev.pay) { if (heat < heat0) { sfx.cool(); setHeat(heat); if (!sus) { bird.sad = .6; sfx.sad(); } } if (!ev.free) say('未中奖'); }
+  if (ev.pay) await celebrate(ev, prize, jp, heat, B0);
+  if (ev.free) await freeIn(ev, free, more);
+  if (free && S.free <= 0) await freeOut();
+  return ev.pay > 0 || ev.free;
+}
+const until = f => new Promise(r => waits.add({ f, r }));
+const waitOr = s => { const t = T + s; return until(() => T >= t || slamReq); };
+let wildReel = false;
+function land(q, stop, dist) {
+  // 高速转动时画面是糊的，把位置接到离目标 dist 格处，看不出跳变
+  const len = M.STRIPS[q.r].length, base = Math.ceil(q.p) + dist, tgt = base + ((stop - base) % len + len) % len, d = q.slow ? dist : slamReq ? 2 : dist;
+  ovr[q.r].clear(); if (wildReel && q.r === 1) for (let k = 0; k < 3; k++) ovr[1].set(tgt + 1 - k, 'bird');
+  q.p = tgt - d - (1 - (q.p % 1)); q.last = Math.floor(q.p + .5); q.target = tgt; q.mode = 'land'; if (!q.slow) q.v = Math.max(q.v, 20);
+  q.onLand = () => {
+    const hard = slamReq; sfx.stop(q.r, hard); hit(q.slow ? .55 : hard ? .42 : .26, q.slow ? .07 : hard ? .05 : .028); q.jolt = 1; FX.kickV += (q.r - 1) * .5 + .12; FX.squashV -= hard || q.slow ? 1.5 : .9; FX.ca = Math.max(FX.ca, hard ? .6 : .3);
+    const x = (q.r - 1) * pitch; for (const y of [-1.35, 1.35]) burst(x, yc + y, F + .15, hard ? 16 : 9, hard ? 5 : 3.4, [3, 1.5, .5], .45);
+    if (wildReel && q.r === 1) { sfx.boom(.9); hit(.6, .1); FX.flash = .4 * calm; burst(0, yc, F + .5, 110, 7, [4, 2.2, .6], .9); for (let k = 0; k < 3; k++) slotAt(1, k).popTo = .8; }
+    sfx.spinLevel([.7, .4, 0][q.r]);
+    for (let row = 0; row < 3; row++) { const s = slotAt(q.r, row); if (symAt(q.r, tgt + 1 - row) === 'egg') { s.popTo = .55; sfx.egg(q.r); } }
+  };
+}
+const plumeObj = makeFeather(); plumeObj.visible = false; machine.add(plumeObj);
+async function throwFeather(r, row) {
+  const x = (r - 1) * pitch, y = yc + (1 - row) * .97; hint('金雀丢下一根幸运羽毛'); cheer(.8); plumeObj.visible = true; sfx.whoosh();
+  await tween(S.turbo ? .25 : .5, k => { const e = k * k * (3 - 2 * k); plumeObj.position.set(x * e + Math.sin(k * 9) * .5 * (1 - k), 8 + (y - 8) * e, F - .6 + 1.7 * Math.sin(Math.min(1, k * 3.5) * Math.PI / 2)); plumeObj.scale.setScalar(2.4 - k * 1.2); plumeObj.rotation.set(k * 3, k * 9, -1.2 + Math.sin(k * 10) * .8); });
+  plumeObj.visible = false; ovr[r].set(reels[r].target + 1 - row, 'bird'); const s = slotAt(r, row); s.popTo = .8; reels[r].jolt = .8; sfx.egg(r); hit(.35, .05); burst(x, y, F + .5, 50, 5, [4, 2.4, .8], .7); await wait(.22); s.popTo = 0;
+}
+async function anticipate(q, sus) {
+  q.slow = true; FX.zoom = 1; FX.dim = .55; bird.tense = 1; setTense(true); sfx.spinLevel(.8);
+  hint(sus === 'egg' ? '再来一颗金蛋' : `再来一个${M.SYM[sus].name}`, true);
+  const n = S.turbo ? 2 : 4; q.vmax = 12; for (let i = 0; i < n && !slamReq; i++) { sfx.heart(i / n); FX.pulse = 1; hit(.1); await waitOr(.48); }
+  $('hint').style.opacity = 0; if (slamReq) q.slow = false; FX.dim = 0;
+}
+async function celebrate(ev, prize, jp, heat, B0) {
+  setHeat(heat); FX.pulse = 1; const ratio = prize / B0, tier = jp ? 4 : ratio >= 80 ? 3 : ratio >= 25 ? 2 : ratio >= 8 ? 1 : 0;
+  spring(P.medal, .3 + heat * .06); if (heat > 1) { sfx.heat(heat); burst(0, 5.78, F + .4, 20 * heat, 4 + heat, [4, 1.4, .4], .7); hit(.12 * heat); }
+  for (const l of ev.lines) { beams[l.id].visible = true; l.cells.forEach((row, r) => slotAt(r, row).popTo = 1); }
+  tween(.18, k => beamMat.uniforms.k.value = 3 - 2.3 * k); FX.win = 1; hit(.22 + ratio * .01, .05); sfx.win(heat, Math.min(9, 3 + Math.ceil(ratio))); cheer(clamp(.3 + ratio / 20));
+  for (const l of ev.lines) l.cells.forEach((row, r) => burst((r - 1) * pitch, yc + (1 - row) * .97, F + .5, 6, 3, [3, 1.8, .6], .5));
+  say(`赢得 ${fmt(prize)}${heat > 1 ? `，${M.HEAT[heat]} 倍` : ''}`);
+  const names2 = [...new Set(ev.lines.map(l => M.SYM[l.sym].name))].join('、'); hint(`${names2}${heat > 1 ? `，热度 ×${M.HEAT[heat]}` : ''}`);
+  if (!tier) { pay(Math.min(36, 5 + Math.ceil(ratio * 5)), .55); await countTo(prize, S.turbo ? .3 : .65); await waitSkip(S.turbo ? .1 : .4); return; }
+  await wait(.45);
+  const names3 = ['', '大赢', '狂赢', '暴赢', '头奖']; await slam(names3[tier], 0, tier); sfx.fanfare(tier); cheer(1);
+  pay(50 + tier * 35, 1.4 + tier * .5, 30 + tier * 55); skip = false;
+  await countTo(prize, 1.3 + tier * .8, true); sfx.boom(.5); hit(.45, .06); FX.flash = .25 * calm; spring(numG, .25); burst(0, ov.position.y - 1.2, ov.position.z + .3, 90, 8, [4, 2.2, .7], .9); if (tier > 2) pay(30, 1, 90);
+  await waitSkip(1.1 + tier * .4); await hideOv();
+}
+async function countTo(v, d, big) {
+  const t0 = T; let last = 0; skip = false;
+  await until(() => { const k = skip ? 1 : clamp((T - t0) / d), e = 1 - (1 - k) ** 2; winShown = v * e; if (big) setNum(Math.floor(winShown)); shownTo = S.credit - v * (1 - e); if (T - last > .055 && k < 1) { sfx.count(k); last = T; } return k >= 1; });
+  winShown = v; shownTo = S.credit; if (big) setNum(v);
+}
+const waitSkip = s => { const t = T + s; skip = false; return until(() => T >= t || skip); };
+async function freeIn(ev, again, more) {
+  ev.eggs.forEach((row, r) => slotAt(r, row).popTo = 1); for (let i = 0; i < 3; i++) { sfx.egg(i); FX.pulse = 1; hit(.25, .03); burst((i - 1) * pitch, yc + (1 - ev.eggs[i]) * .97, F + .5, 30, 5, [4, 2.4, .8], .8); await wait(.22); }
+  inFree = true; setFree(true); ui(); await slam('免费旋转', '+' + more, 2); sfx.fanfare(1); cheer(1); say(`进入免费旋转，共 ${S.free} 次`); await waitSkip(1.9); await hideOv(); await wait(.2);
+}
+async function freeOut() {
+  await wait(.3); const won = S.freeWon; await slam('免费大赢', 0, 2); sfx.fanfare(2); pay(60, 1.4, won > bet() * 5 ? 90 : 20);
+  const t0 = T; skip = false; await until(() => { const k = skip ? 1 : clamp((T - t0) / 1.4); setNum(Math.floor(won * (1 - (1 - k) ** 2))); return k >= 1; }); setNum(won); hit(.4, .05); sfx.boom(.5); spring(numG, .25);
+  await waitSkip(1.6); await hideOv(); inFree = false; S.freeWon = 0; setFree(false); setHeat(0); sfx.cool(); save(); ui();
+}
+
+/* ---------- 每帧更新 ---------- */
+let frameN = 0, shownTo = S.credit; const post = buildPost(renderer, scene, camera, LITE), bulbC = new THREE.Color(), colA = new THREE.Color(), px = { x: 0, y: 0, tx: 0, ty: 0 };
+const camBase = { z: 20, y: 4.9, ty: 4.2, x: .3 };
+const warm = { cur: new THREE.Color(0x6d0713), key: new THREE.Color(0xffe2bd), l: new THREE.Color(0xff5a38), r: new THREE.Color(0x59d8c0), back: new THREE.Color(0xff9a60), glow: new THREE.Color(1.0, .5, .17) },
+  cool = { cur: new THREE.Color(0x2c0a5c), key: new THREE.Color(0xffd9f0), l: new THREE.Color(0xff2fa8), r: new THREE.Color(0x30b8ff), back: new THREE.Color(0xc060ff), glow: new THREE.Color(.7, .28, 1.2) };
+function update(dt0) {
+  real += dt0; let dt = dt0; if (freeze > 0) { freeze -= dt0; dt = dt0 * .04; }
+  T += dt;
+  for (const w of [...waits]) if (w.f ? w.f() : T >= w.t) { waits.delete(w); w.r(); }
+  for (const t of [...tweens]) { const k = clamp((T - t.s) / t.d); t.f(k); if (k >= 1) { tweens.delete(t); t.r(); } }
+  updateView(dt0); updateLever(dt); reels.forEach(q => updateReel(q, dt)); updateCoins(dt); updateSparks(dt); updateBird(dt);
+  FX.trauma = Math.max(0, FX.trauma - dt0 * 2.1); FX.ca = damp(FX.ca, 0, 7, dt0); FX.flash = damp(FX.flash, 0, 11, dt0); FX.dimV = damp(FX.dimV, FX.dim, 9, dt0); FX.zoomV = damp(FX.zoomV, Math.max(FX.zoom, busy && !ov.visible ? .35 : 0), FX.zoom ? 1.7 : 4, dt0); FX.freeV = damp(FX.freeV, inFree ? 1 : 0, 2.4, dt0); FX.pulse = damp(FX.pulse, 0, 5, dt);
+  FX.kickV += (-260 * FX.kick - 12 * FX.kickV) * dt; FX.kick += FX.kickV * dt; FX.squashV += (-420 * FX.squash - 17 * FX.squashV) * dt; FX.squash += FX.squashV * dt;
+  machine.rotation.z = -(FX.kick * .035 + L.a * .012) * calm + VIEW.roll * .5; machine.scale.set(1 - FX.squash * .1, 1 + FX.squash * .2, 1);
+  // 灯光情绪
+  const f = FX.freeV, d = 1 - FX.dimV * .72, W = P.tubeMat.uniforms; key.color.lerpColors(warm.key, cool.key, f); key.intensity = 1200 * (1 - FX.dimV * .55); rimL.color.lerpColors(warm.l, cool.l, f); rimR.color.lerpColors(warm.r, cool.r, f); rimL.intensity = 700 * (1 + f * .6); back.color.lerpColors(warm.back, cool.back, f); back.intensity = 420 * d; UP.update(T, bird.flap, S.look); warm.cur.set(look.curtain); RM.curtain.color.lerpColors(warm.cur, cool.cur, f); RM.swag.color.copy(RM.curtain.color); RM.curtainShow.color.setScalar(1 - FX.dimV * .66); if (++frameN % 3 === 0 || !bake.key) bakeCurtain(S.look + ':' + f.toFixed(2)); if (LITE && frameN % 3 === 0) key.shadow.needsUpdate = true; RM.globe.emissive.lerpColors(warm.glow, cool.glow, f).multiplyScalar(d); RM.halo.color.setRGB(1 - f * .3, 1 - f * .4, 1 + f * 1.6).multiplyScalar(d); scene.environmentIntensity = .72 * (1 - FX.dimV * .35); coneMat.uniforms.k.value = .11 * d + f * .08; coneMat.uniforms.c.value.lerpColors(warm.back, cool.back, f);
+  winLight.intensity = damp(winLight.intensity, (ov.visible ? 8 : FX.win * 7) * (1 + .3 * Math.sin(T * 14)), 10, dt); reelLight.intensity = 3.2 + FX.pulse * 9;
+  const lv = [0, .25, .5, .75, 1.05][S.heat]; W.level.value = damp(W.level.value, lv, lv ? 6 : 2.6, dt); W.time.value = T; W.pulse.value = FX.pulse; W.free.value = f;
+  haloMat.uniforms.t.value = T; haloMat.uniforms.k.value = .5; beams.forEach(b => b.material.visible = !ov.visible); beamMat.uniforms.t.value = T; rayMat.uniforms.t.value = T; rayMat.uniforms.c.value.setRGB(1 - f * .3, .4 - f * .25, .08 + f * .8);
+  const speed = phase === 'spin' ? 16 : FX.win ? 11 : 4; for (let i = 0; i < P.bulbs.count; i++) { const o = FX.win ? (Math.floor(T * 8) + i) % 2 : ((i - T * speed) % 4 + 4) % 4 < 1.3 ? 1 : 0; bulbC.setRGB(2.6, 1.35, .45).lerp(colA.setRGB(1.2, .8, 3), f).multiplyScalar(o ? 1.15 : .16); P.bulbs.setColorAt(i, bulbC); } P.bulbs.instanceColor.needsUpdate = true;
+  P.btnMat.emissiveIntensity = phase === 'idle' ? .22 + .16 * Math.sin(T * 4) : phase === 'spin' ? .5 : .06;
+  P.lineLamps.forEach((o, i) => o.material.emissiveIntensity = beams.some((b, n) => b.visible && M.LINES[n][i < 3 ? 0 : 2] === (i % 3)) ? 3 : .2);
+  room.rotation.y = 0; dust.rotation.y = Math.sin(T * .05) * .3; dust.position.y = Math.sin(T * .2) * .3; cones[0].rotation.z = .42 + Math.sin(T * .4) * .06; cones[1].rotation.z = -.42 + Math.cos(T * .37) * .06;
+  // 数字
+  shownCredit = Math.abs(shownTo - shownCredit) < 1 ? shownTo : damp(shownCredit, shownTo, 16, dt0); const cs = fmt(shownCredit); if ($('credit').textContent !== cs) $('credit').textContent = cs; if (frameN % 3 === 0 || !busy) P.win.set(fmt(winShown)); P.jack.set(fmt(S.jack * bet()));
+  // 镜头
+  px.x = damp(px.x, px.tx, 4, dt0); px.y = damp(px.y, px.ty, 4, dt0); const z = FX.zoomV, sh = FX.trauma ** 2 * calm, n = s => Math.sin(real * 47 * s + s * 9) * .6 + Math.sin(real * 83 * s) * .4;
+  const dist = camBase.z * (1 - z * .24) * (1 + Math.abs(Math.sin(VIEW.yaw)) * .13), pc = VIEW.pitch > 0 ? VIEW.pitch : VIEW.pitch * .45, still = VIEW.drag || tilt.on ? 0 : 1;
+  camera.position.set(camBase.x + px.x * 1.1 * still + n(1) * sh * .34, camBase.y + px.y * .5 * still + n(1.13) * sh * .34 - z * .35 + Math.sin(pc) * dist, dist * Math.cos(pc)); camera.lookAt(camBase.x * (1 - z) + n(.9) * sh * .1, camBase.ty * (1 - z) + yc * z + n(1.07) * sh * .1, 0); camera.rotation.z += n(.83) * sh * .022;
+  ov.position.set(camBase.x * .6, 4.5, F + 2.4); ov.lookAt(camera.position); rays.rotation.z = T * .1;
+  // 滚轮模糊的屏幕区域
+  camera.updateMatrixWorld(); const u = post.blur; rig.updateMatrixWorld(); let blurOn = false; const pj = (x, y) => { v3.set(x, y, F - .3).applyMatrix4(machine.matrixWorld).project(camera); return [v3.x * .5 + .5, v3.y * .5 + .5]; };
+  reels.forEach((q, r) => { const x = (r - 1) * pitch, lt = pj(x - .56, yc + 1.38), lb = pj(x - .56, yc - 1.38), rt = pj(x + .56, yc + 1.38), rb = pj(x + .56, yc - 1.38), y0 = Math.max(lb[1], rb[1]), y1 = Math.min(lt[1], rt[1]); u.rect.value[r].set(Math.max(lt[0], lb[0]), y0, Math.min(rt[0], rb[0]), y1); if (!LITE && !q.fast.visible && q.v > 3.2 && (q.mode === 'spin' || q.mode === 'land')) blurOn = true; u.len.value.setComponent(r, q.fast.visible ? 0 : (y1 - y0) / 2.76 * clamp(Math.max(0, Math.abs(q.v) - 3) / 18) * 1.25 * (q.mode === 'spin' || q.mode === 'land' ? 1 : 0)); });
+  post.blurPass.enabled = blurOn; post.fin.time.value = real; post.fin.ca.value = FX.ca * calm; post.fin.flash.value = FX.flash; post.fin.vig.value = 1 + FX.dimV * .5; post.bloom.strength = .34 + FX.pulse * .12 + FX.dimV * .1;
+}
+// 清晰度：手机按屏幕原生像素渲染（iPhone 是 3 倍），只用总像素预算封顶
+const DPR = Math.min(devicePixelRatio || 1, LITE ? 2.6 : 2), FLOOR = Math.min(DPR, LITE ? 1.7 : 1); let scale = 1, quality = 1;
+function resize() {
+  const w = stage.clientWidth || 1, h = stage.clientHeight || 1; quality = Math.max(FLOOR, Math.min(DPR, Math.sqrt((LITE ? 1.9e6 : 4.2e6) / (w * h))) * scale); renderer.setPixelRatio(quality); renderer.setSize(w, h, false); post.composer.setPixelRatio(quality); post.composer.setSize(w, h);
+  camera.aspect = w / h; const t = Math.tan(camera.fov * Math.PI / 360); const lk = S.look; camBase.y = 4.9 + (lk > 3 ? .3 : 0); camBase.ty = 4.2 + (lk > 3 ? .45 : 0); camBase.z = Math.max((lk > 3 ? 11 : 10) / 2 / t, (lk > 2 ? 8.1 : 7.55) / 2 / t / camera.aspect) + F; scene.fog.near = camBase.z + 7; scene.fog.far = camBase.z + 44; camera.updateProjectionMatrix();
+}
+const ro = new ResizeObserver(resize); ro.observe(stage); resize();
+
+/* ---------- 赔率表里的符号缩图：直接用同一批模型渲染 ---------- */
+function thumbs() {
+  const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(24, 1, .1, 20), l = new THREE.DirectionalLight(0xffffff, 2.4); l.position.set(-2, 4, 5); s.add(l); s.environment = scene.environment; s.background = new THREE.Color(0xf7e8c6); c.position.set(0, 0, 2.7);
+  renderer.setPixelRatio(1); renderer.setSize(168, 168, false);
+  for (const n of names) { const o = symbolProto[n].clone(); s.add(o); renderer.render(s, c); const v = document.createElement('canvas'); v.width = v.height = 168; v.getContext('2d').drawImage(canvas, 0, 0); thumbC[n] = v; s.remove(o);
+    const box = document.createElement('div'), b = document.createElement('b'), t = document.createElement('span'); b.textContent = M.SYM[n].pay ? '×' + M.SYM[n].pay : '免费'; t.textContent = n === 'bird' ? '金雀（百搭）' : M.SYM[n].name; box.append(v, b, t); $('pays').append(box); }
+  $('lines').innerHTML = M.LINES.map(q => `<svg viewBox="0 0 72 72" aria-hidden="true">${[0, 1, 2].flatMap(x => [0, 1, 2].map(y => `<rect x="${x * 24 + 2}" y="${y * 24 + 2}" width="20" height="20" rx="4" fill="${q[x] === y ? '#d9a14a' : '#5c1520'}"/>`)).join('')}<polyline points="${q.map((y, x) => `${x * 24 + 12},${y * 24 + 12}`).join(' ')}" fill="none" stroke="#fff3d0" stroke-width="3"/></svg>`).join('');
+  $('rtp').textContent = '没升级的机器，模拟出来的长期返还率约 96%，每把中奖率约 25%。升级后两项都会提高，在升级面板里能看到估算值。筹码是虚拟的，不能充值也不能兑换。';
+}
+
+function leverThumbs() {
+  const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(24, 1, .1, 20), l = new THREE.DirectionalLight(0xffe8d0, 3), g = new THREE.Group(); l.position.set(-2, 3, 5); s.add(l, g); s.environment = scene.environment; s.background = new THREE.Color(0x3a0c14); c.position.set(0, 1.72, 3.3); c.lookAt(0, 1.72, 0);
+  renderer.setPixelRatio(1); renderer.setSize(144, 144, false); LV.forEach((v, i) => { if (!v) return; const o = v.o.clone(); o.visible = true; g.add(o); renderer.render(s, c); leverPic[i] = canvas.toDataURL('image/jpeg', .85); g.remove(o); });
+}
+
+/* ---------- 操作 ---------- */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), hitBtn = new THREE.Mesh(new THREE.SphereGeometry(.55), new THREE.MeshBasicMaterial({ visible: false })), hitReel = new THREE.Mesh(new THREE.BoxGeometry(4, 3, .2), hitBtn.material), hitArm = new THREE.Mesh(new THREE.CylinderGeometry(.62, .45, 2.9), hitBtn.material);
+hitBtn.position.set(0, 1.75, F + .4); hitReel.position.set(0, yc, F + .1); hitArm.position.y = 1.15; machine.add(hitBtn, hitReel); arm.add(hitArm);
+const pick = e => { const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(mouse, camera); return ray.intersectObjects([hitArm, hitBtn, hitReel], false)[0]?.object; };
+canvas.addEventListener('pointerdown', e => {
+  unlock(); const o = pick(e); if (phase === 'spin' || (busy && o !== hitArm)) { if (o === hitBtn) btnT = 1; press(); return; }
+  if (o === hitArm && !busy) { L.drag = true; L.snap = L.fired = false; L.goal = 0; L.y = e.clientY; L.moved = 0; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; }
+  else if (o === hitBtn) { btnT = 1; sfx.click(); press(); } else if (e.isPrimary) { VIEW.drag = { x: e.clientX, y: e.clientY, dy: VIEW.dy, dp: VIEW.dp, tap: o === hitReel, moved: 0 }; canvas.setPointerCapture(e.pointerId); }
+});
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect(); px.tx = (e.clientX - r.left) / r.width * 2 - 1; px.ty = 1 - (e.clientY - r.top) / r.height * 2;
+  if (VIEW.drag) { const g = VIEW.drag, dx = e.clientX - g.x, dy = e.clientY - g.y; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); if (g.moved > 7) { VIEW.dy = g.dy + dx / Math.min(r.width, 700) * 2.1; VIEW.dp = g.dp + dy / r.height * 1.1; canvas.style.cursor = 'grabbing'; } }
+  else if (L.drag) { const k = (e.clientY - L.y) / (r.height * .2); L.moved = Math.max(L.moved, Math.abs(e.clientY - L.y)); if (!L.snap) { L.goal = AMAX * .72 * clamp(k) ** .8; if (k > .78) { L.snap = true; if (!L.fired) { L.fired = true; play(); } } } }
+  else if (e.pointerType === 'mouse') canvas.style.cursor = pick(e) ? 'pointer' : '';
+});
+const up = () => { btnT = 0; if (VIEW.drag) { const g = VIEW.drag; VIEW.drag = null; canvas.style.cursor = ''; if (g.tap && g.moved <= 7) press(); } if (L.drag) { L.drag = false; canvas.style.cursor = ''; if (L.fired) { if (L.a < AMAX * .97) L.auto = true; else { L.snap = false; sfx.spring(); } } else if (L.moved < 6) press(); else sfx.spring(); L.fired = false; } };
+addEventListener('pointerup', up); addEventListener('pointercancel', up);
+addEventListener('keydown', e => { if (document.querySelector('dialog[open]') || e.repeat || e.target.closest?.('button') || !['Space', 'Enter'].includes(e.code)) return; e.preventDefault(); btnT = 1; press(); });
+addEventListener('keyup', () => btnT = 0);
+const on = (id, f) => $(id).addEventListener('click', () => { unlock(); sfx.click(); f(); ui(); save(); });
+on('less', () => { if (!busy && S.bet > 0) S.bet--; }); on('more', () => { if (!busy && S.bet < M.maxBet(S.skin)) S.bet++; });
+on('auto', () => { auto = !auto; if (auto && !busy) play(); }); on('turbo', () => S.turbo = !S.turbo); on('sound', () => setSound(S.sound = !S.sound)); on('music', () => setMusic(S.music = !S.music));
+/* ---------- 升级 ---------- */
+$('shopb').addEventListener('click', () => { unlock(); sfx.click(); renderShop(); $('shop').showModal(); }); $('shopx').addEventListener('click', () => $('shop').close()); $('shop').addEventListener('click', e => { if (e.target === $('shop')) $('shop').close(); });
+$('power').addEventListener('click', () => { unlock(); const n = M.skill(S.lv, 'power'); if (S.energy < n) { sfx.click(); hint(`再转 ${n - S.energy} 把就能发威`); return; } S.armed = !S.armed; if (S.armed) { cheer(1); sfx.heat(3); } save(); ui(); if (S.armed && !busy) play(); });
+$('shop').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b || b.disabled) return; const [t, k] = b.dataset.k.split(':'); t === 'skill' ? buySkill(k) : t === 'skin' ? buySkin() : t === 'lever' ? buyLever(+k) : setLook(+k); });
+
+/* 体感开关 */
+const hasTouch = matchMedia('(pointer:coarse)').matches; $('tilt').hidden = !hasTouch; let tiltBusy = false;
+async function enableTilt(quiet) {
+  if (tiltBusy) return; tiltBusy = true; S.tilt = true; save(); const r = await tiltStart(); tiltBusy = false;
+  if (r === 'ok') hint('体感已打开，扭动手机试试'); else if (r === 'again') { if (!quiet) hint('再点一次“体感”就好'); }
+  else { S.tilt = false; save(); if (!quiet) hint('这里读不到手机姿态，请用 Safari 或 Chrome 打开。也可以用手指拖着机台转', false, 7000); } ui();
+}
+$('tilt').addEventListener('click', () => { unlock(); sfx.click(); if (tilt.on) { tiltOff(); S.tilt = false; save(); ui(); } else enableTilt(); });
+// 上次开过就自动接上：iOS 要求有一次点击才肯给数据，所以等第一次触摸
+if (S.tilt && hasTouch) tiltReady.then(() => { if (tiltGranted()) addEventListener('click', e => { if (!tilt.on && !e.target.closest?.('#tilt')) enableTilt(true); }, { once: true }); });
+addEventListener('orientationchange', recenter);
+on('info', () => $('table').showModal()); on('close', () => $('table').close()); $('table').addEventListener('click', e => { if (e.target === $('table')) $('table').close(); });
+document.addEventListener('visibilitychange', () => suspend(document.hidden));
+
+/* ---------- 存档 ---------- */
+function refresh() { // 换了一份存档，把画面整个对齐
+  LV.forEach((v, i) => { if (v) v.o.visible = i === S.lever; }); look = UP.show(S.look); for (let i = 2; i <= 5; i++) UP.pop(i, 1); resize(); inFree = S.free > 0; setFree(inFree); setHeat(S.heat); winShown = 0; shownTo = shownCredit = S.credit; estKey = ''; ui(); if ($('shop').open) renderShop();
+}
+const SAY = { local: '进度存在这台设备的浏览器里。', saving: '正在存到云端。', cloud: '进度已存到云端，换手机或电脑打开同一个页面会接着玩。', error: '云端暂时连不上，进度先存在这台设备，稍后自动重试。' };
+const showSave = () => $('savest').textContent = SAY[Save.saveState()]; showSave();
+$('copy').addEventListener('click', async () => { const c = Save.code(); $('code').value = c; try { await navigator.clipboard.writeText(c); $('codemsg').textContent = '存档码已复制。'; } catch { $('code').select(); $('codemsg').textContent = '请手动复制上面的存档码。'; } });
+$('paste').addEventListener('click', () => { if (busy) return; $('codemsg').textContent = !$('code').value.trim() ? '先把存档码粘贴到框里。' : Save.readCode($('code').value) ? '读取成功。' : '这串存档码不完整，请重新复制。'; });
+let sure = 0; $('reset').addEventListener('click', () => { if (busy) return; if (Date.now() - sure > 4000) { sure = Date.now(); $('reset').textContent = '再点一次清空'; setTimeout(() => $('reset').textContent = '重新开始', 4000); return; } sure = 0; $('reset').textContent = '重新开始'; Save.reset(); $('codemsg').textContent = '已经重新开始。'; });
+
+/* ---------- 升级面板 ---------- */
+const nextSkill = k => M.SKILLS[k].cost[S.lv[k]], nextSkin = () => M.SKINS[S.skin]?.cost;
+function shopBadge() { const can = [nextSkin(), ...Object.keys(M.SKILLS).map(nextSkill), ...M.LEVERS.filter((_, i) => !S.levers.includes(i + 1)).map(q => q.cost)].some(c => c && c <= S.credit); $('shopb').dataset.can = can; if ($('shop').open) renderShop(); }
+function spend(c) { if (!c || S.credit < c) return false; S.credit -= c; shownTo = S.credit; return true; }
+function buySkill(k) {
+  if (!spend(nextSkill(k))) return; S.lv[k]++; if (k === 'power' && S.lv[k] === 1) S.energy = M.skill(S.lv, 'power'); // 刚买就先送一次
+  sfx.heat(S.lv[k]); sfx.coin(1); cheer(.7); save(); ui(); say(`${M.SKILLS[k].name}升到 ${S.lv[k]} 级`);
+}
+async function buySkin() {
+  if (busy || !spend(nextSkin())) return; S.skin++; S.look = S.skin; save(); $('shop').close(); busy = true; ui();
+  try { // 机台转一圈，转到背面时换装，新部件弹出来
+    sfx.whoosh(); cheer(1); let done = false; const n = S.skin; UP.pop(n, 0);
+    await tween(1.25, k => { const e = k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; VIEW.spin = e * Math.PI * 2; if (e > .5 && !done) { done = true; look = UP.show(n); resize(); FX.flash = .8 * calm; sfx.boom(.8); } }); VIEW.spin = 0;
+    hit(.6, .05); sfx.stop(1, true); FX.squashV -= 2; burst(0, 5, F + 1, 140, 9, [4, 2.4, 1], 1.1); tween(.8, k => UP.pop(n, 1 - Math.exp(-k * 7) * Math.cos(k * 16)));
+    await wait(.7); await slam('升级', null, 2); sfx.fanfare(2); pay(0, 0, 60); await waitSkip(1.3); await hideOv(); hint(`${M.SKINS[n - 1].name}外观：奖金 +${Math.round(M.skinBonus(n) * 100)}%，押注上限 ${fmt(M.BETS[M.maxBet(n)])}`, false, 5000);
+  } finally { UP.pop(S.skin, 1); busy = false; ui(); }
+}
+function buyLever(n) { if (!S.levers.includes(n)) { if (!spend(M.LEVERS[n - 1].cost)) return; S.levers.push(n); sfx.coin(1); } setLever(n); ui(); renderShop(); }
+function setLook(n) { S.look = n; look = UP.show(n); resize(); sfx.click(); save(); renderShop(); }
+let estN = 0, estKey = '';
+function renderShop() {
+  const cost = c => fmt(c), H = [];
+  M.SKINS.forEach((q, i) => { const n = i + 1, own = n <= S.skin, nx = n === S.skin + 1, w = LOOKS[n].sw;
+    H.push(`<li><i style="background:linear-gradient(135deg,${w[0]} 55%,${w[1]} 56%)"></i><div><b>${q.name}</b><p>${q.note}${i ? `。奖金共 +${Math.round(M.skinBonus(n) * 100)}%，押注上限 ${fmt(M.BETS[M.maxBet(n)])}` : ''}</p></div>` +
+      (own ? `<button class="k" data-k="look:${n}" ${S.look === n ? 'disabled' : ''}>${S.look === n ? '使用中' : '换上'}</button>` : `<button class="k" data-k="skin:${n}" ${!nx || busy || S.credit < q.cost ? 'disabled' : ''}>${cost(q.cost)}</button>`) + '</li>'); });
+  $('skins').innerHTML = H.join('');
+  $('skills').innerHTML = Object.entries(M.SKILLS).map(([k, q]) => { const l = S.lv[k], c = q.cost[l], v = q.val; return `<li><div><b>${q.name}</b><span class="pips" role="img" aria-label="${l} 级，共 5 级">${v.map((_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</span><p>${q.note(v[Math.max(0, l - 1)])}${l && c ? `。下一级：${k === 'power' ? `${v[l]} 把` : k === 'pity' ? `${v[l]} 把` : k === 'nest' ? `${v[l]} 次` : Math.round(v[l] * 100) + '%'}` : ''}</p></div><button class="k" data-k="skill:${k}" ${!c || S.credit < c ? 'disabled' : ''}>${c ? cost(c) : '已满级'}</button></li>`; }).join('');
+  $('levers').innerHTML = M.LEVERS.map((q, i) => { const n = i + 1, own = S.levers.includes(n); return `<li><img src="${leverPic[n]}" alt=""><div><b>${q.name}</b><p>${q.note}</p></div><button class="k" data-k="lever:${n}" ${S.lever === n || (!own && S.credit < q.cost) ? 'disabled' : ''}>${S.lever === n ? '使用中' : own ? '换上' : cost(q.cost)}</button></li>`; }).join('');
+  $('wallet').textContent = fmt(S.credit); const key = JSON.stringify([S.lv, S.skin]); if (key === estKey) return; estKey = key; const id = ++estN, st = { bet: 0, win: 0, heat: 0, losses: 0, energy: 0 }; let i = 0;
+  $('est').textContent = '正在估算返还率'; const go = () => { if (id !== estN) return; const lv = { ...S.lv }; M.estimate(lv, S.skin, 25000, st); if (++i < 16) setTimeout(go, 8); else $('est').textContent = `现在这台机器的长期返还率约 ${Math.round(st.rtp * 100)}%`; }; setTimeout(go, 60);
+}
+
+/* ---------- 启动 ---------- */
+setSound(S.sound); setMusic(S.music); setHeat(S.heat); setFree(inFree); ui();
+const refont = () => Promise.all(['900 40px "Noto Serif SC"', '40px "Abril Fatface"'].map(f => document.fonts.load(f, '百搭免费赢得头奖0123'))).then(() => texts.forEach(t => t.redraw())).catch(() => {});
+{ const css = document.querySelector('link[rel=stylesheet]'); if (css.media === 'all') refont(); else css.addEventListener('load', refont); } // 字体样式异步加载，不挡首屏
+update(.016); await progress(92); renderer.compile(scene, camera); await progress(100);
+$('load').style.opacity = 0; setTimeout(() => $('load').remove(), 750);
+let prev = 0;
+/* 自动调画质：达不到 45 帧左右就小步降分辨率。降了却没变快，说明是系统锁帧
+   （iOS 省电模式会锁在 30 帧），马上恢复原来的清晰度，不再乱动。 */
+const tune = { n: -40, sum: 0, before: 0, off: false };
+function autoTune(ms) {
+  if (tune.off || document.hidden || ms > 400) return; if (++tune.n <= 0) return; tune.sum += ms; if (tune.n < 45) return;
+  const avg = tune.sum / tune.n; tune.n = -6; tune.sum = 0;
+  if (tune.before && avg > tune.before * .93) { scale /= .85; tune.off = true; resize(); return; }
+  if (avg < 22) { tune.before = 0; return; }
+  if (quality <= FLOOR + .01) { tune.off = true; return; }
+  tune.before = avg; scale *= .85; resize();
+}
+let nf = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  // 手机闲着的时候隔帧画，少发热，转起来才不会降频
+  const lazy = LITE && !busy && phase === 'idle' && !VIEW.drag && !tilt.on && !L.drag && Math.abs(L.a) < .01 && Math.abs(VIEW.yaw) < .01 && FX.trauma < .01 && !coins.some(c => c.on === 1);
+  if (lazy && ++nf % 2 && t - prev < 25) return;
+  const ms = t - prev; prev = t; update(Math.min(.05, ms / 1000 || .016)); post.composer.render(); if (!lazy) autoTune(ms);
+}
+Save.connect({ adopted: () => { refresh(); hint('已接上你的云端进度'); }, state: showSave, idle: () => until(() => !busy) });
+if (navigator.webdriver) window.__slot = { Save, post, scene, tilt, VIEW, coins, autoTune, q: () => ({ quality, w: canvas.width, h: canvas.height }), S, FX, reels, press, play, update, render: () => post.composer.render(), L, setLever, feather: () => plumeObj.visible, force: s => force = Array.isArray(s) ? { stops: s } : s, buySkin, buySkill, UP, state: () => ({ phase, busy, inFree, T, winShown, credit: S.credit, heat: S.heat }), M, renderer };
+else requestAnimationFrame(loop);
