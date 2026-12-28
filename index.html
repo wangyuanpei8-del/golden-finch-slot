@@ -31,7 +31,7 @@ b.num{font:700 28px/1 "Finch Num",sans-serif;font-variant-numeric:tabular-nums}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.opts .k{height:52px}
 #hud{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;justify-content:center;gap:clamp(14px,4vw,34px);padding:26px max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(#0000,#14020499 45%,#140204e0);pointer-events:none}#hud>*{pointer-events:auto}
 #dash{display:grid;justify-items:center;gap:8px}#credit{font-size:34px;min-width:4ch;text-align:center}.foil{background:linear-gradient(#fff3c8,#f8d47a 55%,#e6a83f);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 2px #0009)}
-#credit.gain{animation:gain .7s var(--ease)}@keyframes gain{30%{transform:scale(1.35);filter:brightness(1.7)}}
+#credit.gain{animation:gain .7s var(--ease)}@keyframes gain{30%{transform:scale(1.35)}}
 .orb{position:relative;width:64px;height:64px;border-radius:50%;padding:0;font-size:18px;font-weight:700;letter-spacing:.02em;color:#fff0cc;background:radial-gradient(circle at 50% 22%,#7a1a2a,#35070f 75%);box-shadow:inset 0 0 0 1.5px #f0c677,inset 0 0 0 4px #2a050b,inset 0 0 0 5px #a8742c80,0 6px 16px #0009;transition:transform .22s var(--ease),filter .22s}.orb:active{transform:scale(.93);filter:brightness(1.2)}
 .orb[data-can=true]::after{content:"";position:absolute;right:4px;top:4px;width:11px;height:11px;border-radius:50%;background:#ff4a3a;box-shadow:0 0 0 2px #2a050b,0 0 10px #ff6a4a}
 #hint{position:absolute;left:16px;right:16px;bottom:128px;text-align:center;pointer-events:none;transition:opacity .35s}
@@ -149,6 +149,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
       <h3>返还率</h3><p id="rtp"></p>
     </div>
     <div id="news" hidden>
+      <article><h3>2.4 更流畅 <time>2026-12-28</time></h3><ul><li>画面重做了一遍省力的画法：影子、灯光、光晕、模型都轻了很多，高级机台受益最大。</li><li>金雀旁边和拱门两端不再有发虚的方块，金边更干净，影子边缘更平滑。</li><li>自动画质重新检测，以 60 帧为目标，在设置里可以看到和更改。</li><li>中奖时会写明哪种符号三连，有没有金雀顶替。</li></ul></article>
       <article><h3>2.3 挨着就算 <time>2026-12-28</time></h3><ul><li>中奖规则改成挨着就算：相同符号从左到右连成一串就中，走法从 5 种变成 17 种。以前约四成的把数，三轮都有同样的符号却不算奖。</li><li>滚轮排列和赔率跟着重新调过，单条赔率降低，长期返还率和以前接近。三只金雀挨着就是头奖。</li><li>摇杆的本事改成攒够次数必定发动，摇杆旁边能看到进度。</li><li>修正：免费旋转转完时刷新，倍率会带进下一把。转动时改设置，热度会存错。转动时打开菜单，能提前看到奖金。</li><li>修正：横屏时金雀的话跑到屏幕外。竖屏拉杆时摇杆伸出屏幕。龙首等摇杆有些地方按不住。第三轮慢慢落时拍不停。</li><li>下拉距离缩短，也可以快速一甩。演出时点一下会快速走完。</li><li>设置里可以选画质，也可以重新检测。</li><li>金雀没人理时会歪头、偷看滚轮、抖羽毛、打瞌睡。</li></ul></article>
       <article><h3>2.2 新字体和大水果 <time>2026-12-28</time></h3><ul><li>界面文字换成简洁的粗黑体，数字换成圆润的粗体，字号和对比都加大，更醒目也更好认。</li><li>机台摆正居中，水果和其他符号放大。竖屏时摇杆装到机台正面，左右不再留空。</li></ul></article>
       <article><h3>2.1 大画面 <time>2026-12-28</time></h3><ul><li>机台放大，尽量铺满画面。横屏时按钮收到两个角上。</li><li>修正清晰度忽高忽低：画面固定用屏幕的真实像素，玩的时候不再自动降。</li><li>拨动机台有惯性，摇杆、金币和金雀会跟着晃。去掉体感。</li></ul></article>

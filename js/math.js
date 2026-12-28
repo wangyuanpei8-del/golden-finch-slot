@@ -45,7 +45,7 @@ export function evaluate(win) {
     const solid = t.filter(s => s !== 'bird');
     if (!solid.length) { jackpot = true; // 只有天然停出的才算头奖，见 resolve
       lines.push({ id, sym: 'bird', pay: SYM.bird.pay, cells: ln }); return; }
-    if (solid.every(s => s === solid[0])) lines.push({ id, sym: solid[0], pay: SYM[solid[0]].pay, cells: ln });
+    if (solid.every(s => s === solid[0])) lines.push({ id, sym: solid[0], pay: SYM[solid[0]].pay, cells: ln, wild: 3 - solid.length });
   });
   const eggs = win.map(col => col.indexOf('egg'));
   return { lines, jackpot, eggs, free: eggs.every(e => e >= 0), pay: lines.reduce((a, l) => a + l.pay, 0) };

@@ -3,9 +3,10 @@ import * as M from './math.js';
 import { sfx, unlock, setSound, setMusic, setFree, setTense, suspend, audioInfo, setVoice } from './audio.js';
 import { makeSparks, makeShock, makeTrail, makeBolt, makePillars, makeSlash, makeFoil } from './fx.js';
 import { buildVault } from './vault.js';
-import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE } from './models.js';
+import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE, phys } from './models.js';
 import * as Save from './save.js';
 import { buildLevers } from './levers.js';
+import { shadowSize } from './gpu.js';
 import { buildPost, buildEnv } from './post.js';
 
 const $ = id => document.getElementById(id), NF = new Intl.NumberFormat('en-US'), fmt = n => NF.format(Math.round(n));
@@ -25,7 +26,7 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); }
 catch (e) { $('load').querySelector('p').textContent = '这台设备的浏览器没有开启 WebGL，画面无法显示。换一个浏览器试试。'; throw e; }
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = LITE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, .5, 80);
 scene.background = new THREE.Color(0x120305); scene.fog = new THREE.Fog(0x1c0508, 26, 60);
 await progress(12);
@@ -46,7 +47,7 @@ const { root: room, parts: RM } = buildRoom(); scene.add(room);
 await progress(85);
 
 const key = new THREE.SpotLight(0xffe2bd, 1200, 40, .42, .6, 2); key.position.set(-5, 14, 13); key.target.position.set(0, 3.2, 0);
-key.castShadow = true; key.shadow.mapSize.setScalar(LITE ? 2048 : 3072); key.shadow.bias = -.0003; key.shadow.normalBias = .03; key.shadow.camera.near = 8; key.shadow.camera.far = 30;
+key.castShadow = true; shadowSize(key, LITE ? 2048 : 3072); key.shadow.bias = -.0003; key.shadow.normalBias = .03; key.shadow.camera.near = 8; key.shadow.camera.far = 30;
 const rimL = new THREE.SpotLight(0xff5a38, 700, 30, .7, .8, 2), rimR = new THREE.SpotLight(0x59d8c0, 420, 30, .7, .8, 2);
 rimL.position.set(-9, 7, -3.5); rimR.position.set(9, 8, -3.5); rimL.target.position.set(0, 4, 0); rimR.target.position.set(0, 4, 0);
 const back = new THREE.SpotLight(0xff9a60, 420, 30, .9, 1, 2); back.position.set(0, 1, -1.5); back.target.position.set(0, 9, -7);
@@ -63,7 +64,7 @@ function bakeCurtain(tag) { if (tag === bake.key) return; bake.key = tag; [key, 
 
 /* ---------- 滚轮 ---------- */
 const reelTex = reelTexture(), drumGeo = new THREE.CylinderGeometry(R, R, rw, 96, 1, true), ringGeo = new THREE.TorusGeometry(R, .035, 10, 96);
-const drumMat = new THREE.MeshPhysicalMaterial({ map: reelTex, roughness: .4, clearcoat: .6, clearcoatRoughness: .2, emissive: 0xffd9a0, emissiveMap: reelTex, emissiveIntensity: .04 });
+const drumMat = phys({ map: reelTex, roughness: .4, clearcoat: .6, clearcoatRoughness: .2, emissive: 0xffd9a0, emissiveMap: reelTex, emissiveIntensity: .04 });
 { // 圆柱贴图旋转 90 度，让格线横着走
   const uv = drumGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
 }
@@ -320,7 +321,7 @@ function seatArm(front) {
   P.arm.position.set(...home); P.arm.scale.setScalar(armK); if (arm === P.arm) { HUB.splice(0, 3, ...home); trail.o.position.set(...HUB); }
 }
 /* 每根摇杆的外形取样：用来做触摸判定，也用来保证拉到底时不伸出屏幕 */
-const verts = LV.map((v, n) => { if (!v) return null; const a = [], p = new THREE.Vector3(), o = v.o, m = new THREE.Matrix4(); o.updateMatrixWorld(true); const inv = P.arm.matrixWorld.clone().invert(); o.traverse(q => { const g = q.isMesh && q.geometry.attributes.position; if (!g) return; m.multiplyMatrices(inv, q.matrixWorld); for (let i = 0; i < g.count; i += 5) a.push(p.fromBufferAttribute(g, i).applyMatrix4(m).toArray()); }); return { a, b: new THREE.Box3().setFromPoints(a.map(q => new THREE.Vector3(...q))) }; });
+const verts = LV.map((v, n) => { if (!v) return null; const a = [], p = new THREE.Vector3(), o = v.o, m = new THREE.Matrix4(); o.updateMatrixWorld(true); const inv = P.arm.matrixWorld.clone().invert(); o.traverse(q => { const g = q.isMesh && q.geometry.attributes.position; if (!g) return; m.multiplyMatrices(inv, q.matrixWorld); for (let i = 0; i < g.count; i += 2) a.push(p.fromBufferAttribute(g, i).applyMatrix4(m).toArray()); }); return { a, b: new THREE.Box3().setFromPoints(a.map(q => new THREE.Vector3(...q))) }; });
 let lean = 0;
 function fitHit() { const { b } = verts[LN()], g = LITE ? .3 : .12; b.getCenter(hitArm.position); b.getSize(hitArm.scale); hitArm.scale.x += g * 2; hitArm.scale.y += g; hitArm.scale.z += g; hitArm.position.y += g * .3; }
 function fitArm(w) { // 竖屏：支点往里收，下拉时杆身往里偏一点，四周至少留 10 像素
@@ -481,7 +482,7 @@ async function celebrate(ev, prize, jp, heat, B0, rev, fire) {
   const ratio = prize / B0, tier = jp ? 4 : ratio >= 80 ? 3 : ratio >= 25 ? 2 : ratio >= 8 ? 1 : 0;
   await triple(ev, heat); setHeat(heat); FX.pulse = 1; spring(P.medal, .3 + heat * .06); if (heat > 1) { sfx.heat(heat); burst(0, 5.78, F + .4, 20 * heat, 4 + heat, [1.9, .7, .25], .7); hit(.1 * heat); }
   sfx.win(heat, Math.min(9, 3 + Math.ceil(ratio))); cheer(clamp(.3 + ratio / 20)); say(`赢得 ${fmt(prize)}${heat > 1 ? `，${M.HEAT[heat]} 倍` : ''}`);
-  const names2 = [...new Set(ev.lines.map(l => M.SYM[l.sym].name))].join('、'); hint(`${names2}三连${heat > 1 ? `，热度 ×${M.HEAT[heat]}` : ''}`);
+  const names2 = [...new Set(ev.lines.map(l => M.SYM[l.sym].name))].join('、'); hint(`${names2}三连${ev.lines.some(l => l.wild) ? '，金雀顶替' : ''}${heat > 1 ? `，热度 ×${M.HEAT[heat]}` : ''}`);
   if (rev) { hint(`狂飙！热度直接冲到 ×${M.HEAT[heat]}`); sfx.leverHit(4); hit(.4); burst(...HUB, 40, 8, hue(LV[4], 1.8), .8); L.glow = 1; await wait(.25); }
   if (fire) { hint('龙焰！奖金翻倍'); sfx.flame(); L.glow = 1; for (let i = 0; i < 12; i++) wait(i * .04).then(() => { for (const x of [-1.9, 1.9]) burst(x, 2.1 + i * .3, F + .7, 7, 3.5, [1.9, .6 + i * .05, .1], .8, { g: -4, size: 2, up: 2.5 }); }); hit(.4, .04); await wait(.35); }
   if (!tier) { pay(Math.min(36, 5 + Math.ceil(ratio * 5)), .55); await countTo(prize, S.turbo ? .3 : .65); await waitSkip(S.turbo ? .1 : .4); return; }
@@ -532,7 +533,7 @@ function update(dt0) {
   P.lineLamps.forEach((o, i) => o.material.emissiveIntensity = beams.some((b, n) => b.visible && M.LINES[n][i < 3 ? 0 : 2] === (i % 3)) ? 3 : .2);
   room.rotation.y = 0; dust.rotation.y = Math.sin(T * .05) * .3; dust.position.y = Math.sin(T * .2) * .3; cones[0].rotation.z = .42 + Math.sin(T * .4) * .06; cones[1].rotation.z = -.42 + Math.cos(T * .37) * .06;
   // 数字
-  shownCredit = Math.abs(shownTo - shownCredit) < 1 ? shownTo : damp(shownCredit, shownTo, 16, dt0); const cs = fmt(shownCredit); if ($('credit').textContent !== cs) $('credit').textContent = cs; if (frameN % 3 === 0 || !busy) P.win.set(fmt(winShown)); P.jack.set(fmt(S.jack * bet()));
+  shownCredit = Math.abs(shownTo - shownCredit) < 1 ? shownTo : damp(shownCredit, shownTo, 16, dt0); const cs = fmt(shownCredit); if ((frameN & 1 || shownCredit === shownTo) && $('credit').textContent !== cs) $('credit').textContent = cs; if (frameN % 3 === 0 || !busy) P.win.set(fmt(winShown)); P.jack.set(fmt(S.jack * bet()));
   updateVault(dt0);
   // 镜头
   px.x = damp(px.x, px.tx, 4, dt0); px.y = damp(px.y, px.ty, 4, dt0); const z = FX.zoomV, sh = FX.trauma ** 2 * calm, n = s => Math.sin(real * 47 * s + s * 9) * .6 + Math.sin(real * 83 * s) * .4;
@@ -548,7 +549,7 @@ function update(dt0) {
 /* 清晰度：画布永远等于屏幕的真实像素，玩的过程中从不改动。
    差别只在底图：普通屏先画大再缩小；显卡弱就少一点抗锯齿。自动档在加载时量一次，三天后或上次玩得卡就重新量；也能在设置里自己选。 */
 const TKEY = 'finch-slot-view', MAXPX = LITE ? 6.2e6 : 9e6, dense = () => LITE || devicePixelRatio >= 1.5;
-const TIERS = () => dense() ? [{ ss: 1, aa: 4 }, { ss: 1, aa: 2 }, { ss: .85, aa: 2, lim: 28 }] : [{ ss: 2, aa: 4 }, { ss: 1.5, aa: 4 }, { ss: 1, aa: 4 }, { ss: 1, aa: 2, lim: 18 }];
+const TIERS = () => dense() ? [{ ss: 1, aa: 4 }, { ss: 1, aa: 2, lim: 9 }, { ss: .85, aa: 2, lim: 12 }, { ss: .75, aa: 2, lim: 14 }] : [{ ss: 2, aa: 4 }, { ss: 1.5, aa: 4 }, { ss: 1, aa: 4 }, { ss: 1, aa: 2, lim: 13 }];
 const wideQ = matchMedia('(min-aspect-ratio:5/4)'); // 和样式表用同一个条件
 let tier = 1, dev = null, box = canvas.getBoundingClientRect();
 function resize() {
@@ -722,12 +723,13 @@ function warmUp() {
 }
 warmUp();
 /* 画质档位。自动：开场前量一次显卡，玩的时候不变 */
-const TK = () => `${devicePixelRatio}:${Math.round(canvas.width * canvas.height / 4e5)}`, look2 = { mode: 'auto', ...(() => { try { return JSON.parse(localStorage.getItem(TKEY)); } catch { return null; } })() };
+const TK = () => `b${devicePixelRatio}:${Math.round(canvas.width * canvas.height / 4e5)}`, look2 = { mode: 'auto', ...(() => { try { return JSON.parse(localStorage.getItem(TKEY)); } catch { return null; } })() };
 const keepLook = () => { try { localStorage.setItem(TKEY, JSON.stringify(look2)); } catch { /* 隐私模式 */ } };
 async function bench() {
-  const gl = renderer.getContext(), one = new Uint8Array(4), draw = n => { const t = performance.now(); for (let i = 0; i < n; i++) post.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); return (performance.now() - t) / n; };
+  const gl = renderer.getContext(), one = new Uint8Array(4), draw = n => { const t = performance.now(); for (let i = 0; i < n; i++) { if (i & 1) key.shadow.needsUpdate = true; post.render(); } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); return (performance.now() - t) / n; };
   const all = TIERS(), old = look2.k === TK() ? look2.t : -1;
-  for (tier = 0; tier < all.length - 1; tier++) { resize(); if (draw(1) > 150 && draw(1) > 150) { await nextFrame(); continue; } if (draw(4) <= (all[tier + 1].lim || 11) * (tier === old ? 1.25 : 1)) break; await nextFrame(); } // 上次用的档位宽松一点，免得每次打开来回跳
+  // 每档先空跑几帧让显卡升到工作频率，再量。目标是给 60 帧（16.7 毫秒）留出余量；上次用的档位宽松一点，免得每次打开来回跳
+  for (tier = 0; tier < all.length - 1; tier++) { resize(); if (draw(1) > 150 && draw(1) > 150) { await nextFrame(); continue; } draw(4); const ms = draw(6); if (ms <= (all[tier + 1].lim || 11) * (tier === old ? 1.2 : 1) && !(look2.slow && tier <= old && tier < all.length - 2 && ms > 6)) break; await nextFrame(); } // 上次实际玩得卡，就至少降一档
   Object.assign(look2, { k: TK(), t: tier, at: Date.now(), slow: false }); keepLook();
 }
 let eco = false;
@@ -735,13 +737,13 @@ async function applyLook(force) {
   const n = TIERS().length, m = look2.mode; eco = m === 'eco';
   if (m === 'auto') { if (!force && look2.k === TK() && !look2.slow && Date.now() - look2.at < 3 * 864e5) tier = Math.min(look2.t, n - 1); else if (navigator.webdriver && !force) tier = 1; else await bench(); }
   else tier = { ultra: 0, high: 1, smooth: n - 2, eco: n - 1 }[m] ?? 1;
-  const sm = eco ? 1024 : LITE ? 2048 : 3072; if (key.shadow.mapSize.x !== sm) { key.shadow.mapSize.setScalar(sm); key.shadow.map?.dispose(); key.shadow.map = null; } key.shadow.needsUpdate = true; resize(); lookUI();
+  const sm = eco ? 1024 : LITE ? 2048 : 3072; shadowSize(key, sm); key.shadow.needsUpdate = true; resize(); lookUI();
 }
-const lookUI = () => { let i = 0; for (const b of $('qual').querySelectorAll('button')) { const on = b.dataset.q === look2.mode; b.setAttribute('aria-pressed', on); if (on) $('qual').style.setProperty('--i', i); i++; } $('qualmsg').textContent = { auto: '自动：开场前测一次显卡，选能跑顺的最高画质，玩的时候不变。', eco: '省电：每秒 30 帧，影子和抗锯齿降低。手机发烫时用。', smooth: '流畅：优先帧率，抗锯齿少一些。', high: '高清：屏幕原生像素。', ultra: '极致：抗锯齿开满，显卡要好。' }[look2.mode]; $('retest').hidden = look2.mode !== 'auto'; };
+const lookUI = () => { let i = 0; for (const b of $('qual').querySelectorAll('button')) { const on = b.dataset.q === look2.mode; b.setAttribute('aria-pressed', on); if (on) $('qual').style.setProperty('--i', i); i++; } $('qualmsg').textContent = { auto: '自动：开场前测一次显卡，选能跑顺的最高画质，玩的时候不变。', eco: '省电：每秒 30 帧，影子和抗锯齿降低。手机发烫时用。', smooth: '流畅：优先帧率，精细度略低一点。', high: '高清：屏幕原生像素。', ultra: '极致：抗锯齿开满，显卡要好。' }[look2.mode]; $('retest').hidden = look2.mode !== 'auto'; };
 $('qual').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return; sfx.click(); look2.mode = b.dataset.q; keepLook(); await applyLook(); wake(600); });
 $('retest').addEventListener('click', async () => { if (busy) return; sfx.click(); $('qualmsg').textContent = '正在检测'; await nextFrame(); await applyLook(true); $('qualmsg').textContent = '检测完成，已经选好合适的画质。'; wake(600); });
 // 一直跑不顺就记下来，下次打开重新检测
-const pacer = { n: 0, sum: 0 }; function watch(ms) { if (eco || look2.mode !== 'auto' || look2.slow || ms > 200 || document.hidden) return; pacer.sum += ms; if (++pacer.n < 600) return; if (pacer.sum / pacer.n > 23) { look2.slow = true; keepLook(); } pacer.n = pacer.sum = 0; }
+const pacer = { n: 0, sum: 0 }; function watch(ms) { if (eco || look2.mode !== 'auto' || look2.slow || ms > 200 || document.hidden) return; pacer.sum += ms; if (++pacer.n < 600) return; if (pacer.sum / pacer.n > 20) { look2.slow = true; keepLook(); } pacer.n = pacer.sum = 0; }
 await progress(96); await applyLook(); await progress(100);
 $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 750);
 let prev = 0;
@@ -751,15 +753,23 @@ function pace(ms) {
   if (ms < 60) { beat.a.push(ms); if (beat.a.length >= 40) { beat.a.sort((x, y) => x - y); beat.ref = beat.a[14]; beat.a.length = 0; } }
   if (!beat.ref) return ms; const n = Math.max(1, Math.round(ms / beat.ref)), s = n * beat.ref; return Math.abs(ms - s) < beat.ref * .3 ? s : ms;
 }
+/* 高刷屏跟不满 120 帧时，帧间隔会在 8 和 16 毫秒之间来回跳，看着比稳定 60 帧还卡。
+   两秒里掉帧超过一成，就改成稳稳的隔帧画 */
+const rate = { n: 0, miss: 0, half: false };
+function steady(ms) {
+  if (rate.half || !beat.ref || beat.ref > 11 || ms > 100) return; if (ms > beat.ref * 1.5) rate.miss++;
+  if (++rate.n >= 240) { if (rate.miss > 24) { rate.half = true; beat.a.length = 0; beat.ref *= 2; } rate.n = rate.miss = 0; }
+}
 let nf = 0;
 function loop(t) {
   requestAnimationFrame(loop);
   if (panel() && !busy && performance.now() > awake) { prev = t; return; } // 面板盖着就不画
-  // 手机放着十几秒没人碰，才隔帧画省电；一碰就恢复满帧
-  const lazy = LITE && !busy && phase === 'idle' && performance.now() - lastTouch > 15000;
+  // 手机放着一分钟没人碰，才隔帧画省电；一碰就恢复满帧
+  const lazy = LITE && !busy && phase === 'idle' && performance.now() - lastTouch > 60000;
   if (eco && t - prev < 30) return;
+  if (rate.half && t - prev < beat.ref * .75) return;
   if (lazy && !VA.on && ++nf % 2 && t - prev < 25) return;
-  const ms = t - prev; prev = t; update(Math.min(.05, (lazy ? ms : pace(ms)) / 1000 || .016)); post.render(); if (!lazy) watch(ms);
+  const ms = t - prev; prev = t; update(Math.min(.05, (lazy ? ms : pace(ms)) / 1000 || .016)); post.render(); if (!lazy) { watch(ms); steady(ms); }
 }
 topUp(); Save.connect({ adopted: () => { refresh(); hint('已接上你的云端进度'); }, state: showSave, idle: () => until(() => !busy) });
 if (navigator.webdriver) window.__slot = { hitAt: (x, y) => { const o = pick({ clientX: x + box.left, clientY: y + box.top }); return o === hitArm ? 'arm' : o ? 'x' : ''; }, pt: n => { const o = { arm: hitArm, reel: hitReel, btn: hitBtn, bird: hitBird }[n], p = new THREE.Vector3(); camera.updateMatrixWorld(); o.updateWorldMatrix(true, false); o.localToWorld(p.set(0, n === 'arm' ? .15 : 0, 0)).project(camera); return [(p.x + 1) / 2 * box.width, (1 - p.y) / 2 * box.height]; }, run: () => requestAnimationFrame(loop), Save, post, scene, VIEW, coins, verts, fitArm, look2, applyLook, avail: () => avail(), hitArm, camera, box: () => box, charge: () => chV, Mset: M, setTier: t => { tier = t; resize(); }, q: () => ({ tier, ss: post.rt.width / canvas.width, aa: post.rt.samples, dev, w: canvas.width, h: canvas.height }), S, FX, reels, press, play, trial, openVault, closeVault, vaultTab, vaultPick, vaultAct, VA, poke, petBird, topUp, bird, foil, update, render: () => post.render(), audioInfo, strike, wake, setTab, panel, bolt, SP, L, setLever, feather: () => plumeObj.visible, force: s => force = Array.isArray(s) ? { stops: s } : s, buySkin, buySkill, UP, state: () => ({ phase, busy, inFree, T, winShown, credit: S.credit, heat: S.heat }), M, renderer };

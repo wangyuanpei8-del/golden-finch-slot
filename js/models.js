@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import GLYPHS from './glyphs.js';
+import { hookShadow, weld } from './gpu.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // 手机走精简路线：少切面、不用清漆层，画面差别很小，但省下大半开销
@@ -56,17 +57,21 @@ const tube = (pts, r, n = 24) => new THREE.TubeGeometry(new THREE.CatmullRomCurv
 const spline = (pts, n = 40) => new THREE.SplineCurve(pts.map(p => V2(...p))).getPoints(n).map(p => [Math.max(p.x, 0), p.y]);
 
 /* 把颜色、粗糙度、金属度、清漆写进顶点，一个符号的十几种材质就能一次画完，看起来不变 */
-const FUSE = (LITE ? std : o => new THREE.MeshPhysicalMaterial(o))({ vertexColors: true, ...(LITE ? {} : { clearcoat: 1, clearcoatRoughness: .1 }) });
+const FUSE = (LITE ? std : o => new THREE.MeshPhysicalMaterial(o))(LITE ? {} : { clearcoat: 1, clearcoatRoughness: .1 });
 FUSE.onBeforeCompile = s => {
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM;attribute vec3 aE;varying vec4 vM;varying vec3 vE;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vE=aE;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vM;varying vec3 vE;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vM.y;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=vE;')
+  hookShadow(s);
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC,aM,aE;varying vec4 vM;varying vec3 vC,vE;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vC=aC.rgb;vE=aE.rgb*8.;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vM;varying vec3 vC,vE;').replace('#include <color_fragment>', 'diffuseColor.rgb*=vC;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vM.y;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=vE;')
     .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('material.clearcoat = clearcoat;', 'material.clearcoat = vM.z;').replace('material.clearcoatRoughness = clearcoatRoughness;', 'material.clearcoatRoughness = vM.w;'));
 };
 // 会随外观变色、会发光变化、带贴图的不能并
 const canFuse = m => m.isMeshStandardMaterial && !m.map && !m.transparent && m.envMapIntensity === 1 && !m.userData.base && !m.iridescence && ![MAT.jade, MAT.jadeDark, MAT.brass].includes(m);
+// 顶点数据压紧：法线、颜色用 16 位，材质用 8 位，体积约为原来的一半
 function paint(g, m) {
-  const n = g.attributes.position.count, c = m.color, e = m.emissive, i = m.emissiveIntensity, fill = (k, v) => { const a = new Float32Array(n * v.length); for (let j = 0; j < a.length; j++) a[j] = v[j % v.length]; g.setAttribute(k, new THREE.BufferAttribute(a, v.length)); };
-  fill('color', [c.r, c.g, c.b]); fill('aM', [m.roughness, m.metalness, m.clearcoat ?? 0, m.clearcoatRoughness ?? 0]); fill('aE', [e.r * i, e.g * i, e.b * i]);
+  const n = g.attributes.position.count, c = m.color, e = m.emissive, i = m.emissiveIntensity / 8;
+  const fill = (k, T, v) => { const top = T === Uint8Array ? 255 : 65535, q = v.map(x => Math.round(Math.min(1, Math.max(0, x)) * top)), a = new T(n * 4); for (let j = 0; j < a.length; j++) a[j] = q[j & 3]; g.setAttribute(k, new THREE.BufferAttribute(a, 4, true)); };
+  fill('aC', Uint16Array, [c.r, c.g, c.b, 1]); fill('aM', Uint8Array, [m.roughness, m.metalness, m.clearcoat ?? 0, m.clearcoatRoughness ?? 0]); fill('aE', Uint16Array, [e.r * i, e.g * i, e.b * i, 1]);
+  const f = g.attributes.normal, w = new THREE.BufferAttribute(new Int16Array(n * 4), 4, true); for (let j = 0; j < n; j++) w.setXYZ(j, f.getX(j), f.getY(j), f.getZ(j)); g.setAttribute('normal', w); g.deleteAttribute('uv');
 }
 
 // 按材质合并，减少绘制次数
@@ -75,9 +80,9 @@ export function bake(src, fuse = false) {
   const by = new Map(), inv = src.matrixWorld.clone().invert();
   src.traverse(o => {
     if (!o.isMesh) return;
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    for (const k of Object.keys(g.attributes)) if (!(o.material === FUSE ? ['position', 'normal', 'uv', 'color', 'aM', 'aE'] : ['position', 'normal', 'uv']).includes(k)) g.deleteAttribute(k);
-    g.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+    const g = o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (!(o.material === FUSE ? ['position', 'normal', 'aC', 'aM', 'aE'] : ['position', 'normal', 'uv']).includes(k)) g.deleteAttribute(k);
+    weld(g).applyMatrix4(inv.clone().multiply(o.matrixWorld));
     let m = o.material; if (fuse && m !== FUSE && canFuse(m)) { paint(g, m); m = FUSE; }
     by.has(m) || by.set(m, []); by.get(m).push(g);
   });
@@ -101,7 +106,7 @@ function glyphShapes(ch) {
 const geoCache = {};
 function glyphGeo(ch, depth, bevel, grow) {
   const key = [ch, depth, bevel, grow].join();
-  return geoCache[key] ||= new THREE.ExtrudeGeometry(glyphShapes(ch), { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel + grow, bevelOffset: 0, bevelSegments: 3, curveSegments: 6 });
+  return geoCache[key] ||= weld(new THREE.ExtrudeGeometry(glyphShapes(ch), { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel + grow, bevelOffset: 0, bevelSegments: LITE ? 2 : 3, curveSegments: LITE ? 2 : 6 }));
 }
 // 金色正面 + 外扩一圈的底色，底边居中
 export function text3d(str, size, { front = MAT.gold, back = MAT.ruby, depth = .14, outline = .05, gap = 0, bevel = .018 } = {}) {
@@ -121,7 +126,7 @@ export const texts = []; // 字体加载好后统一重画
 export function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  t.redraw = () => { const x = c.getContext('2d'); x.clearRect(0, 0, w, h); draw(x, w, h); t.needsUpdate = true; };
+  t.redraw = () => { const x = c.getContext('2d', { willReadFrequently: w === 640 }); x.clearRect(0, 0, w, h); draw(x, w, h); t.needsUpdate = true; };
   t.redraw(); texts.push(t); return t;
 }
 function plaque(txt) {
@@ -327,7 +332,7 @@ export function buildMachine() {
   // 走马灯泡
   const bulbPos = [], c1 = archCurve(.69, 5.28, F + .1); for (let i = 0; i <= 26; i++) bulbPos.push(c1.getPointAt(i / 26));
   for (let i = 0; i < 17; i++) bulbPos.push(V3(-2.4 + i * .3, 1.2, F + .59));
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.052, 14, 10), new THREE.MeshBasicMaterial(), bulbPos.length);
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.052, seg(14), seg(10)), new THREE.MeshBasicMaterial(), bulbPos.length);
   bulbPos.forEach((p, i) => { bulbs.setMatrixAt(i, new THREE.Matrix4().setPosition(p)); bulbs.setColorAt(i, new THREE.Color(1, .6, .2)); }); parts.bulbs = bulbs; m.add(bulbs);
   // 操作台
   const pr = new THREE.Shape(); [[0, 2.05], [.55, 1.34], [.55, 1.06], [.45, 1.0], [-.2, 1.0], [-.2, 2.05]].forEach(([a, b], i) => i ? pr.lineTo(a, b) : pr.moveTo(a, b));
@@ -420,7 +425,7 @@ export const LOOKS = [null,
 ];
 const BALL = MAT.ruby.clone(), WING = std({ color: 0xffbd70, metalness: 1, roughness: .24, emissive: 0xff8020, emissiveIntensity: .1 }), CROWN = std({ color: 0xffc648, metalness: 1, roughness: .16, emissive: 0xff8a10, emissiveIntensity: .18 });
 const gemOf = (r, m) => { const ps = [V3(0, -r, 0), V3(0, r, 0)]; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; ps.push(V3(Math.sin(a) * r * .7, r * .25, Math.cos(a) * r * .7)); } const g = new ConvexGeometry(ps); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return new THREE.Mesh(g, m); };
-const plume = (len, w, m) => { const s = new THREE.Shape(); s.moveTo(0, -w * .25); s.bezierCurveTo(len * .4, -w * .9, len * .9, -w * .6, len, 0); s.bezierCurveTo(len * .8, w * .8, len * .3, w * .6, 0, w * .25); s.closePath(); return new THREE.Mesh(ext(s, .03, .035, 14), m); };
+const plume = (len, w, m) => { const s = new THREE.Shape(); s.moveTo(0, -w * .25); s.bezierCurveTo(len * .4, -w * .9, len * .9, -w * .6, len, 0); s.bezierCurveTo(len * .8, w * .8, len * .3, w * .6, 0, w * .25); s.closePath(); return new THREE.Mesh(ext(s, .03, .035, LITE ? 9 : 14), m); };
 
 export function buildUpgrades(parts, root) {
   const lv = {}, anim = {}, F0 = F - .9;
