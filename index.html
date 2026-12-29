@@ -159,7 +159,7 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
       <h3>返还率</h3><p id="rtp"></p>
     </div>
     <div id="news" hidden>
-      <article><h3>2.6.1 访客统计 <time>2026-12-29</time></h3><ul><li>加入匿名访客统计，不用 cookie，不记姓名。可以在设置里关掉这台设备的统计。</li></ul></article>
+      <article><h3>2.6.1 访客统计 <time>2026-12-29</time></h3><ul><li>加入匿名访客统计，不用 cookie，不记姓名。</li></ul></article>
       <article><h3>2.6 捣乱的金雀 <time>2026-12-28</time></h3><ul><li>金雀会捣乱：啄滚轮、叼来一整排、下金蛋、撒金币。</li><li>三颗金蛋改成进金库砸金蛋，点一颗砸开，次数 5 到 12 次。</li><li>五款摇杆的本事都有自己的全屏大招。</li><li>新增图鉴，集满一页送场景或筹码。</li><li>新增三个场景：雪夜小镇、深海遗迹、霓虹雨街，灯光和音乐一起换。每个都比原来的剧院画得更省。</li><li>战锤的符文随蓄力一段段亮起，龙首鼻子冒烟，金币落盘时机台会轻轻一沉。</li><li>赔率跟着重调：红七 60，钻石 20，金铃 12，BAR 9，西瓜 7，葡萄 5。长期返还率约 99%。</li></ul></article>
       <article><h3>2.5 不卡 <time>2026-12-28</time></h3><ul><li>声音提前录好再播。以前大奖那一瞬间要现场合成几百个音，画面会顿一下。</li><li>盘里的金币改轻了，中奖多了也不会越玩越重。</li><li>电脑端换成更省力的材质，画面几乎没差别。</li><li>自动画质会盯着实际帧率，发现卡就在机台停下时调低一点，转动时不变。</li></ul></article>
       <article><h3>2.4 更流畅 <time>2026-12-28</time></h3><ul><li>画面重做了一遍省力的画法：影子、灯光、光晕、模型都轻了很多，高级机台受益最大。</li><li>金雀旁边和拱门两端不再有发虚的方块，金边更干净，影子边缘更平滑。</li><li>自动画质重新检测，以 60 帧为目标，在设置里可以看到和更改。</li><li>中奖时会写明哪种符号三连，有没有金雀顶替。</li></ul></article>
@@ -178,7 +178,6 @@ textarea{width:100%;font:16px/1.4 monospace;background:var(--deep);color:var(--i
       <h3>存档</h3><p id="savest"></p>
       <textarea id="code" rows="2" aria-label="存档码" placeholder="把存档码粘贴到这里" spellcheck="false"></textarea>
       <div class="row"><button class="k" id="copy">复制存档码</button><button class="k" id="paste">读取存档码</button><button class="k" id="reset">重新开始</button></div><p id="codemsg" role="status"></p>
-      <h3>访客统计</h3><p>这个页面用 Umami 做匿名统计：大致地区、手机还是电脑、系统和浏览器、从哪个网站来、玩了多久。每台设备有一个随机编号，用来认出是不是再次来访。不用 cookie，不记姓名，也不记录你在游戏里的操作。</p><button class="k" id="nostat" aria-pressed="false">不统计这台设备</button><p id="statmsg" role="status"></p>
     </div>
   </div>
 </dialog>
