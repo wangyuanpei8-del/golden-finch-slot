@@ -5,6 +5,7 @@ import { makeSparks, makeShock, makeTrail, makeBolt, makePillars, makeSlash, mak
 import { buildVault } from './vault.js';
 import { DIM, MAT, buildMachine, buildRoom, buildSymbol, symbolProto, reelTexture, coinGeometry, text3d, texts, buildUpgrades, makeFeather, LOOKS, LITE, TOUCH, phys, smallCoin, makeEgg } from './models.js';
 import * as Save from './save.js';
+import * as Stats from './stats.js';
 import { buildLevers, makeBlade } from './levers.js';
 import { buildScenes, MOODS } from './scenes.js';
 import { makeCurtain, buildNest } from './show.js';
@@ -733,6 +734,8 @@ $('copy').addEventListener('click', async () => { const c = Save.code(); $('code
 $('paste').addEventListener('click', () => { if (busy) return; $('codemsg').textContent = !$('code').value.trim() ? '先把存档码粘贴到框里。' : Save.readCode($('code').value) ? '读取成功。' : '这串存档码不完整，请重新复制。'; });
 let sure = 0; $('reset').addEventListener('click', () => { if (busy) return; if (Date.now() - sure > 4000) { sure = Date.now(); $('reset').textContent = '再点一次清空'; setTimeout(() => $('reset').textContent = '重新开始', 4000); return; } sure = 0; $('reset').textContent = '重新开始'; Save.reset(); $('codemsg').textContent = '已经重新开始。'; });
 
+const statUI = () => { const m = Stats.muted(); $('nostat').setAttribute('aria-pressed', m); $('statmsg').textContent = m ? '这台设备不计入统计。' : ''; }; statUI(); $('nostat').addEventListener('click', () => { sfx.click(); Stats.mute(!Stats.muted()); statUI(); });
+
 /* ---------- 升级面板 ---------- */
 const nextSkill = k => M.SKILLS[k].cost[S.lv[k]], nextSkin = () => M.SKINS[S.skin]?.cost, afford = a => a.some(c => c && c <= avail());
 function badge() { $('menub').dataset.can = afford(Object.keys(M.SKILLS).map(nextSkill)) || M.DEX.some(claimable); $('vaultb').dataset.can = afford([nextSkin(), ...M.LEVERS.filter((_, i) => !S.levers.includes(i + 1)).map(q => q.cost), ...M.SCENES.filter((_, i) => !S.scenes.includes(i + 1)).map(q => q.cost)]); if ($('shop').open) renderShop(); }
@@ -867,7 +870,7 @@ function adapt() { // 只在完全停下时调用
   const w = duty.want; if (!w) return; duty.want = false; const t = clamp(tier + w, 0, TIERS().length - 1); if (t === tier) { duty.stop = true; return; }
   tier = t; resize(); key.shadow.needsUpdate = true; Object.assign(look2, { t, at: Date.now() }); keepLook(); duty.test = w > 0 ? 1 : 0; duty.t0 = performance.now() - 4000;
 }
-await progress(96); await applyLook(); await progress(100); warmLever(S.lever); prepare();
+await progress(96); await applyLook(); await progress(100); warmLever(S.lever); prepare(); Stats.begin();
 $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 750);
 let prev = 0;
 /* 帧间隔对齐到屏幕刷新节拍：浏览器给的时间戳有一两毫秒的抖动，直接拿来算位移，匀速转动会显得一顿一顿 */
